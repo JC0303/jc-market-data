@@ -26,7 +26,7 @@ class Resp(io.BytesIO):
         return False
 
 
-def refused(url, code=403, text=b"Your Request Originates from an Undeclared Automated Tool"):
+def refused(url, code=403, text=gzip.compress(b"<h1>Your Request Originates from an Undeclared Automated Tool</h1>")):
     return urllib.error.HTTPError(url, code, "Forbidden", {}, io.BytesIO(text))
 
 
@@ -51,7 +51,7 @@ def test_refusal_then_gzip_success_is_recovered(monkeypatch, waits):
     assert sec.get("https://www.sec.gov/files/company_tickers.json") == payload
     assert calls[0].get_header("Accept-encoding") == "gzip, deflate"
     assert "@" in calls[0].get_header("User-agent")
-    assert waits[:2] == [60, 180]  # long waits after a refusal, not 2-4-6 s
+    assert waits[:2] == [30, 90]  # long waits after a refusal, not 2-4-6 s
 
 
 def test_network_error_is_retried(monkeypatch, waits):

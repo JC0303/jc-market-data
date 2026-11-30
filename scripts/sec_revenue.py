@@ -3,7 +3,7 @@
 Output: data/sec_revenue.csv  (one row per ticker)
 Optional env SEC_UA = "Name email" (SEC fair-access policy); a no-reply default is used otherwise.
 """
-import csv, datetime as dt, gzip, http.client, json, os, sys, time, urllib.request, urllib.error
+import csv, datetime as dt, gzip, http.client, json, os, re, sys, time, urllib.request, urllib.error
 
 # SEC fair access asks for a name and contact in the User-Agent. A repository
 # secret SEC_UA overrides; otherwise the public repo identifies itself with the
@@ -24,7 +24,7 @@ NI = "NetIncomeLoss"
 # Now: SEC's recommended headers, network errors retried too, long waits after a
 # refusal, and the reason printed so the run log says why it stopped.
 ATTEMPTS = 4
-WAIT_REFUSED = (60, 180, 420)   # seconds after 403/429; total under the 30-minute job limit
+WAIT_REFUSED = (30, 90, 180)    # seconds after 403/429; total under the 30-minute job limit
 WAIT_OTHER = (5, 15, 45)        # seconds after 5xx or a network error
 
 
@@ -49,10 +49,13 @@ def get(url):
             if e.code == 404:
                 return None
             try:
-                body = e.read()[:300].decode("utf-8", "replace")
+                raw = e.read()
+                if raw[:2] == b"\x1f\x8b":  # SEC gzips its refusal page
+                    raw = gzip.decompress(raw)
+                body = re.sub(r"<[^>]+>", " ", raw.decode("utf-8", "replace"))
             except Exception:
                 body = ""
-            last = f"HTTP {e.code}: " + " ".join(body.split())[:200]
+            last = f"HTTP {e.code}: " + " ".join(body.split())[:300]
             refused = e.code in (403, 429)
         except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
             last = f"network error: {type(e).__name__}: {e}"
