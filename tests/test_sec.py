@@ -73,10 +73,9 @@ def test_permanent_refusal_names_the_reason(monkeypatch, waits, capsys):
         raise refused(req.full_url)
 
     monkeypatch.setattr(sec.urllib.request, "urlopen", fake)
-    with pytest.raises(SystemExit) as e:
+    with pytest.raises(sec.Refused) as e:
         sec.get("https://www.sec.gov/files/company_tickers.json")
     assert "HTTP 403" in str(e.value) and "Undeclared Automated Tool" in str(e.value)
-    assert "::error::" in capsys.readouterr().out
     assert sum(waits) < 30 * 60
 
 
@@ -86,3 +85,43 @@ def test_404_returns_none(monkeypatch, waits):
 
     monkeypatch.setattr(sec.urllib.request, "urlopen", fake)
     assert sec.get("https://data.sec.gov/missing.json") is None
+
+
+HEADER = "ticker,cik,name,quarter,revenue,revenue_prior_year,revenue_yoy_pct,revenue_concept,net_income,net_income_prior_year,updated\n"
+
+
+def _old_file(tmp_path, monkeypatch, updated):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data").mkdir()
+    body = HEADER + f"AAPL,320193,Apple Inc.,CY2026Q3,1,1,0,Revenues,1,1,{updated}\n"
+    (tmp_path / "data/sec_revenue.csv").write_text(body)
+    return body
+
+
+def _always_refused(monkeypatch):
+    def fake(req, timeout):
+        raise refused(req.full_url, text=b"Request Rate Threshold Exceeded")
+    monkeypatch.setattr(sec.urllib.request, "urlopen", fake)
+
+
+def test_block_keeps_recent_file_and_passes(tmp_path, monkeypatch, waits, capsys):
+    recent = (sec.dt.datetime.utcnow() - sec.dt.timedelta(days=7)).strftime("%Y-%m-%d %H:%M UTC")
+    body = _old_file(tmp_path, monkeypatch, recent)
+    _always_refused(monkeypatch)
+    sec.run()  # no SystemExit: a blocked week is not a failure while data is current
+    assert (tmp_path / "data/sec_revenue.csv").read_text() == body
+    assert "::warning::" in capsys.readouterr().out
+
+
+def test_block_fails_once_file_is_too_old(tmp_path, monkeypatch, waits):
+    _old_file(tmp_path, monkeypatch, "2026-01-01 00:00 UTC")
+    _always_refused(monkeypatch)
+    with pytest.raises(SystemExit) as e:
+        sec.run()
+    assert e.value.code == 1
+
+
+def test_ticker_list_falls_back_to_previous_file(tmp_path, monkeypatch, waits):
+    _old_file(tmp_path, monkeypatch, "2026-11-23 01:41 UTC")
+    _always_refused(monkeypatch)
+    assert sec.tickers() == [{"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."}]

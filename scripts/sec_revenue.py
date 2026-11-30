@@ -28,6 +28,17 @@ WAIT_REFUSED = (30, 90, 180)    # seconds after 403/429; total under the 30-minu
 WAIT_OTHER = (5, 15, 45)        # seconds after 5xx or a network error
 
 
+OUT = "data/sec_revenue.csv"
+# Quarterly data: a CY Q3 file stays the latest quarter until Q4/10-K data arrives
+# (Feb-Mar). While SEC blocks the shared GitHub servers, keep the last good file
+# and only fail the run once that file is older than this.
+MAX_AGE_DAYS = 100
+
+
+class Refused(Exception):
+    """SEC kept answering 403/429 (e.g. 'Request Rate Threshold Exceeded')."""
+
+
 def _read(r):
     raw = r.read()
     if (r.headers.get("Content-Encoding") or "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
@@ -62,6 +73,8 @@ def get(url):
         print(f"{last} | {url} (attempt {attempt}/{ATTEMPTS})", file=sys.stderr)
         if attempt < ATTEMPTS:
             time.sleep((WAIT_REFUSED if refused else WAIT_OTHER)[attempt - 1])
+    if refused:
+        raise Refused(f"{last} | {url}")
     print(f"::error::SEC request failed after {ATTEMPTS} attempts: {last} | {url}")
     raise SystemExit(f"failed: {url} ({last})")
 
@@ -85,9 +98,6 @@ def candidate_quarters(today):
 
 def main():
     today = dt.datetime.utcnow()
-    tick = get("https://www.sec.gov/files/company_tickers.json")
-    if not tick:
-        raise SystemExit("SEC ticker list not found (404); previous data/sec_revenue.csv kept")
     chosen = None
     for y, q in candidate_quarters(today):
         p, pp = f"CY{y}Q{q}", f"CY{y-1}Q{q}"
@@ -107,9 +117,10 @@ def main():
     if not chosen:
         raise SystemExit("no sufficiently complete quarter")
 
+    tick = tickers()
     stamp = today.strftime("%Y-%m-%d %H:%M UTC")
     rows = []
-    for e in tick.values():
+    for e in tick:
         cik, t = e["cik_str"], e["ticker"].upper()
         if cik not in cur:
             continue
@@ -120,7 +131,7 @@ def main():
                      ni_cur.get(cik, ""), ni_prev.get(cik, ""), stamp])
     rows.sort()
     os.makedirs("data", exist_ok=True)
-    with open("data/sec_revenue.csv", "w", newline="", encoding="utf-8") as f:
+    with open(OUT, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["ticker", "cik", "name", "quarter", "revenue", "revenue_prior_year",
                     "revenue_yoy_pct", "revenue_concept", "net_income", "net_income_prior_year", "updated"])
@@ -128,5 +139,49 @@ def main():
     print(f"wrote {len(rows)} rows for {chosen}")
 
 
+def tickers():
+    """SEC ticker list; if www.sec.gov refuses, reuse the ticker-CIK pairs already in the CSV."""
+    try:
+        j = get("https://www.sec.gov/files/company_tickers.json")
+        if j:
+            return list(j.values())
+        reason = "404"
+    except Refused as e:
+        reason = str(e)
+    rows = _previous()
+    if not rows:
+        raise SystemExit(f"SEC ticker list unavailable ({reason}) and no previous file")
+    print(f"::warning::SEC ticker list unavailable ({reason[:120]}); reusing {len(rows)} tickers from the previous file")
+    return [{"cik_str": int(r["cik"]), "ticker": r["ticker"], "title": r["name"]} for r in rows]
+
+
+def _previous():
+    try:
+        with open(OUT, encoding="utf-8", newline="") as f:
+            return list(csv.DictReader(f))
+    except FileNotFoundError:
+        return []
+
+
+def age_days(now):
+    rows = _previous()
+    if not rows:
+        return None
+    updated = dt.datetime.strptime(rows[0]["updated"], "%Y-%m-%d %H:%M UTC")
+    return (now - updated).days
+
+
+def run():
+    try:
+        main()
+    except Refused as e:
+        age = age_days(dt.datetime.utcnow())
+        msg = f"SEC refused the shared GitHub server ({e}); kept data/sec_revenue.csv"
+        if age is None or age > MAX_AGE_DAYS:
+            print(f"::error::{msg}, but it is {age} days old (limit {MAX_AGE_DAYS})")
+            sys.exit(1)
+        print(f"::warning::{msg} ({age} days old, limit {MAX_AGE_DAYS})")
+
+
 if __name__ == "__main__":
-    main()
+    run()
