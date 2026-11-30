@@ -3,7 +3,7 @@
 Output: data/sec_revenue.csv  (one row per ticker)
 Optional env SEC_UA = "Name email" (SEC fair-access policy); a no-reply default is used otherwise.
 """
-import csv, datetime as dt, json, os, sys, time, urllib.request, urllib.error
+import csv, datetime as dt, gzip, http.client, json, os, sys, time, urllib.request, urllib.error
 
 # SEC fair access asks for a name and contact in the User-Agent. A repository
 # secret SEC_UA overrides; otherwise the public repo identifies itself with the
@@ -18,19 +18,49 @@ REV = ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues",
 NI = "NetIncomeLoss"
 
 
+# 2026-11-30: both GitHub runs failed inside this script in ~20 s (three quick
+# retries, then exit 1). SEC answers refused or throttled traffic with 403/429 and
+# may hold the block for about ten minutes, so short retries never recover.
+# Now: SEC's recommended headers, network errors retried too, long waits after a
+# refusal, and the reason printed so the run log says why it stopped.
+ATTEMPTS = 4
+WAIT_REFUSED = (60, 180, 420)   # seconds after 403/429; total under the 30-minute job limit
+WAIT_OTHER = (5, 15, 45)        # seconds after 5xx or a network error
+
+
+def _read(r):
+    raw = r.read()
+    if (r.headers.get("Content-Encoding") or "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
+        raw = gzip.decompress(raw)
+    return json.loads(raw)
+
+
 def get(url):
-    for attempt in range(1, 4):
-        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "identity"})
+    last = ""
+    for attempt in range(1, ATTEMPTS + 1):
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"})
+        refused = False
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
+                data = _read(r)
                 time.sleep(0.2)  # stay far below SEC's 10 requests/second
-                return json.load(r)
+                return data
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return None
-            print(f"HTTP {e.code} {url} (attempt {attempt})", file=sys.stderr)
-            time.sleep(2 * attempt)
-    raise SystemExit(f"failed: {url}")
+            try:
+                body = e.read()[:300].decode("utf-8", "replace")
+            except Exception:
+                body = ""
+            last = f"HTTP {e.code}: " + " ".join(body.split())[:200]
+            refused = e.code in (403, 429)
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
+            last = f"network error: {type(e).__name__}: {e}"
+        print(f"{last} | {url} (attempt {attempt}/{ATTEMPTS})", file=sys.stderr)
+        if attempt < ATTEMPTS:
+            time.sleep((WAIT_REFUSED if refused else WAIT_OTHER)[attempt - 1])
+    print(f"::error::SEC request failed after {ATTEMPTS} attempts: {last} | {url}")
+    raise SystemExit(f"failed: {url} ({last})")
 
 
 def frame(concept, period):
@@ -53,6 +83,8 @@ def candidate_quarters(today):
 def main():
     today = dt.datetime.utcnow()
     tick = get("https://www.sec.gov/files/company_tickers.json")
+    if not tick:
+        raise SystemExit("SEC ticker list not found (404); previous data/sec_revenue.csv kept")
     chosen = None
     for y, q in candidate_quarters(today):
         p, pp = f"CY{y}Q{q}", f"CY{y-1}Q{q}"
