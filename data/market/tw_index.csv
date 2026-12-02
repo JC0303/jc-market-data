@@ -746,3 +746,4 @@ date,close,change_points,turnover_twd,source_url,fetched_utc
 2026-11-26,39151.81,956.38,845336632675,https://wwwc.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date=20261101&response=json,2026-11-30T23:39:38+00:00
 2026-11-27,39308.08,156.27,694660790531,https://wwwc.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date=20261101&response=json,2026-11-30T23:39:38+00:00
 2026-11-30,41119.55,1811.47,1044432522234,https://wwwc.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date=20261101&response=json,2026-11-30T23:39:38+00:00
+2026-12-01,41540.04,420.49,1042833122430,https://wwwc.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date=20261201&response=json,2026-12-02T08:14:02+00:00
