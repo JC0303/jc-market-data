@@ -203,6 +203,10 @@ def _download(target, url, params, is_fred, client, headers):
                 raise
             time.sleep(10 * (attempt + 1))
             continue
+        if 500 <= response.status_code < 600 and attempt < 2:
+            # 2026-12-02: TPEx's CDN returned 525 once and the next request worked.
+            time.sleep(10 * (attempt + 1))
+            continue
         if response.status_code not in (307, 429) or attempt == 2:
             break
         wait = response.headers.get("Retry-After", "")

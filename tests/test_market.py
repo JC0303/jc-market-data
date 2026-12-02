@@ -349,3 +349,36 @@ def test_without_key_fred_still_uses_the_public_csv(monkeypatch):
     body, _ = market.download(market.endpoint("SP500", DAY, DAY))
     assert seen[0].startswith("https://fred.stlouisfed.org/graph/fredgraph.csv?id=SP500&")
     assert body == fixture("SP500")
+
+
+@pytest.mark.parametrize('status',[500,502,503,504,520,522,525])
+def test_transient_server_error_is_retried(monkeypatch,status):
+    # 2026-12-02 08:14 UTC: TPEx's CDN answered otc_index with HTTP 525 once;
+    # the next TPEx request seconds later worked, but the run failed on it.
+    import requests
+    replies = []
+    def get(*args, **kwargs):
+        response = requests.Response()
+        response.status_code = status if not replies else 200
+        response._content = b'{}'
+        replies.append(response.status_code)
+        return response
+    monkeypatch.setattr(market.time, 'sleep', lambda s: None)
+    monkeypatch.setattr(requests, 'get', get)
+    body, _ = market.download('https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingIndex?date=2026/12/01&response=json')
+    assert body == b'{}' and replies == [status, 200]
+
+
+def test_persistent_server_error_still_fails_after_three_tries(monkeypatch):
+    import requests
+    replies = []
+    def get(*args, **kwargs):
+        response = requests.Response()
+        response.status_code = 525
+        replies.append(525)
+        return response
+    monkeypatch.setattr(market.time, 'sleep', lambda s: None)
+    monkeypatch.setattr(requests, 'get', get)
+    with pytest.raises(requests.HTTPError, match='HTTP 525'):
+        market.download('https://www.tpex.org.tw/')
+    assert len(replies) == 3
