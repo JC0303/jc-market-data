@@ -730,3 +730,5 @@ date,dealer_long,dealer_short,dealer_net,trust_long,trust_short,trust_net,foreig
 2026-11-27,2076,5642,-3566,107671,3316,104355,7862,115365,-107503,https://www.taifex.com.tw/cht/3/futContractsDateDown?queryStartDate=2026/11/27&queryEndDate=2026/11/27&commodityId=TXF,2026-11-27T19:38:30+00:00
 2026-11-30,2262,6209,-3947,109232,3072,106160,8387,118370,-109983,https://www.taifex.com.tw/cht/3/futContractsDateDown?queryStartDate=2026/11/30&queryEndDate=2026/11/30&commodityId=TXF,2026-11-30T23:40:10+00:00
 2026-12-01,2393,6282,-3889,109296,2985,106311,8143,118727,-110584,https://www.taifex.com.tw/cht/3/futContractsDateDown?queryStartDate=2026/12/01&queryEndDate=2026/12/01&commodityId=TXF,2026-12-02T08:14:39+00:00
+2026-12-02,2110,6251,-4141,107519,3070,104449,7260,115335,-108075,https://www.taifex.com.tw/cht/3/futContractsDateDown?queryStartDate=2026/12/02&queryEndDate=2026/12/02&commodityId=TXF,2026-12-03T12:54:07+00:00
+2026-12-03,2402,6382,-3980,108536,3000,105536,7650,114338,-106688,https://www.taifex.com.tw/cht/3/futContractsDateDown?queryStartDate=2026/12/03&queryEndDate=2026/12/03&commodityId=TXF,2026-12-03T12:52:24+00:00
