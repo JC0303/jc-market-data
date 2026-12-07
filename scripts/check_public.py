@@ -19,6 +19,7 @@ ALLOWED_DATA = {
     'data/tw/tpex_pe.csv', 'data/tw/mops_rev_L.csv', 'data/tw/mops_rev_O.csv',
     'data/tw/status.csv', 'data/tw/freshness.csv', 'data/tw/freshness.json',
     'data/sec_revenue.csv',
+    'data/us/sp500.csv', 'data/us/sp400.csv', 'data/us/sp600.csv', 'data/us/status.csv',
     *(f'data/market/{name}.csv' for name in (
         'tw_index', 'otc_index', 'tw_institution', 'otc_institution', 'tw_margin', 'otc_margin',
         'tx_oi', 'SP500', 'VIXCLS', 'DGS10', 'DFF', 'DEXTAUS', 'status', 'freshness')),
