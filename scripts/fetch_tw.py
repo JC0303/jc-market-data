@@ -88,6 +88,17 @@ def roc_to_date(s):
         return None
 
 
+def stored_bytes(name, body):
+    """What goes into the public file. TPEx serves Big5; the spreadsheet reads files as
+    UTF-8, so every OTC company name (and the 資料日期 line) showed up as mojibake
+    (seen 2026-12-07: 群聯 displayed as "¸sÁp"). The two TPEx files are stored as UTF-8;
+    numbers, columns and line breaks are untouched. Other sources are already UTF-8
+    and are stored byte for byte."""
+    if name in ("tpex_close", "tpex_pe"):
+        return body.decode("cp950", errors="replace").encode("utf-8")
+    return body
+
+
 def parse_data_date(name, body):
     """Read the data date out of the file itself. Returns (date|None, raw_string)."""
     try:
@@ -172,7 +183,7 @@ def main():
             print(f"{name},FAIL,{err}", flush=True)
             continue
 
-        (OUT / f"{name}.csv").write_bytes(body)
+        (OUT / f"{name}.csv").write_bytes(stored_bytes(name, body))
         d, raw = parse_data_date(name, body)
         if d is None:
             unknown.append(name)
