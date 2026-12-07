@@ -314,14 +314,26 @@ def save_series(out, name, rows, new):
               (rows[d] for d in sorted(rows)))
 
 
-def daily(out, now, getter=download, history_problems=None):
+def daily(out, now, getter=download, history_problems=None, scheduled=None):
+    """scheduled：這一輪是不是 GitHub 排程啟動的（預設讀 GITHUB_EVENT_NAME）。
+    只有排程啟動的執行才會略過「已通報過的同一落後」；手動重跑一律照實失敗，
+    這樣有人手動檢查「修好了沒」時，不會因為綠燈而誤以為資料已經新了。"""
+    if scheduled is None:
+        scheduled = os.environ.get("GITHUB_EVENT_NAME") == "schedule"
     out.mkdir(parents=True, exist_ok=True)
     pending = set()
+    previous = {}
+    unreadable_previous = False
     if (out / "status.csv").exists():
         with (out / "status.csv").open() as handle:
             for row in csv.DictReader(handle):
+                if not row.get("source"):
+                    unreadable_previous = True
+                    continue
+                previous[row["source"]] = row
                 if row["source"] == "tw_margin":
-                    pending.update(dt.date.fromisoformat(d) for d in row.get("pending_dates", "").split() if d)
+                    pending.update(dt.date.fromisoformat(d) for d in (row.get("pending_dates") or "").split() if d)
+        unreadable_previous = unreadable_previous or not previous
     status, index_days = {}, {}
     for name in COLUMNS:
         expected = expected_date(name, now)
@@ -405,10 +417,38 @@ def daily(out, now, getter=download, history_problems=None):
         r.update(history_start=min(dates, default=""), history_rows=len(dates), missing_tw_sessions=missing)
     write_csv(out / "status.csv", STATUS, status.values())
     issues = " / ".join(f"{n}={r['result']}" for n, r in status.items() if r["result"] != "OK")
+    repeated = already_reported(previous, status) if scheduled else []
+    blocking = [n for n, r in status.items() if r["result"] in ("FAIL", "STALE") and n not in repeated]
+    if repeated:
+        issues += " / 同一落後上一輪已通報，本次不重複警示: " + " ".join(repeated)
+        for name in repeated:   # 綠燈的執行紀錄上仍然看得到
+            print(f"::warning::{name} 仍然落後（觀測 {status[name]['observed_date']}，預期 "
+                  f"{status[name]['expected_date']}）；同一落後已通報過，本次不讓工作失敗")
+    if unreadable_previous:
+        issues += " / 上一輪的 status.csv 讀不到或沒有內容，本輪當成第一次"
     write_csv(out / "freshness.csv", ("checked_utc", "verdict", "note"),
               [dict(checked_utc=utc_stamp(), verdict=verdict, note=issues)])
     print(verdict, issues)
-    return 0 if verdict in ("OK", "HOLIDAY_SUSPECT") else 1
+    return 0 if verdict in ("OK", "HOLIDAY_SUSPECT") or not blocking else 1
+
+
+def already_reported(previous, status):
+    """FRED 系列這一輪的 STALE，如果和上一輪寫下的是同一個（觀測日、預期日都相同），回傳這些名稱。
+
+    只影響這支工作要不要再失敗一次（＝再寄一封內容相同的失敗信）；status.csv 與 freshness.csv
+    照樣寫 STALE。H.10 一週才發布一次，預期日整週不變，同一個落後會被每天重複通報。
+    落後擴大（預期日往前）、觀測日改變、FAIL、上一輪不是 STALE、或上一輪的狀態檔讀不到，都不算已通報。
+    台股來源每天都該有新資料，不適用。
+    """
+    names = []
+    for name, row in status.items():
+        before = previous.get(name) or {}
+        if (name in FRED and row["result"] == "STALE" and before.get("result") == "STALE"
+                and row["observed_date"] and row["expected_date"]
+                and (before.get("observed_date"), before.get("expected_date"))
+                == (str(row["observed_date"]), str(row["expected_date"]))):
+            names.append(name)
+    return names
 
 
 def months(start, end):
