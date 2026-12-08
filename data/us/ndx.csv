@@ -1,0 +1,102 @@
+Symbol,Security,Sector,Sub-Industry,Classification
+ADBE,Adobe Inc.,Technology,Software,ICB
+AMD,Advanced Micro Devices,Technology,Semiconductors,ICB
+ABNB,Airbnb,Consumer Discretionary,Diversified Commercial Services,ICB
+ALNY,Alnylam Pharmaceuticals,Health Care,Biotechnology,ICB
+GOOGL,Alphabet Inc. (Class A),Technology,Software,ICB
+GOOG,Alphabet Inc. (Class C),Technology,Software,ICB
+AMZN,Amazon,Consumer Discretionary,Catalog/Specialty Distribution,ICB
+AEP,American Electric Power,Utilities,Electric Utilities,ICB
+AMGN,Amgen,Health Care,Biotechnology,ICB
+ADI,Analog Devices,Technology,Semiconductors,ICB
+AAPL,Apple Inc.,Technology,Computer Hardware,ICB
+AMAT,Applied Materials,Technology,Semiconductors,ICB
+APP,AppLovin,Technology,Software,ICB
+ARM,Arm Holdings,Technology,Semiconductors,ICB
+ASML,ASML Holding,Technology,Industrial Machinery,ICB
+ALAB,Astera Labs,Technology,Semiconductors,ICB
+ADSK,Autodesk,Technology,Software,ICB
+ADP,Automatic Data Processing,Industrials,Diversified Commercial Services,ICB
+AXON,Axon Enterprise,Industrials,Ordnance & Accessories,ICB
+BKR,Baker Hughes,Energy,Oil Equipment & Services,ICB
+BKNG,Booking Holdings,Consumer Discretionary,Transportation Services,ICB
+AVGO,Broadcom,Technology,Semiconductors,ICB
+CDNS,Cadence Design Systems,Technology,Software,ICB
+CTAS,Cintas,Industrials,Garments & Clothing,ICB
+CSCO,Cisco,Telecommunications,Computer Communications Equipment,ICB
+CCEP,Coca-Cola Europacific Partners,Consumer Staples,Soft Drinks,ICB
+CMCSA,Comcast,Telecommunications,Cable & Other Pay Television Services,ICB
+CEG,Constellation Energy,Utilities,Electric Utilities,ICB
+CPRT,Copart,Consumer Discretionary,Retail,ICB
+CRWV,CoreWeave,Technology,Computer Services,ICB
+COST,Costco,Consumer Discretionary,Department/Specialty Retail Stores,ICB
+CRWD,CrowdStrike,Technology,Software,ICB
+CSX,CSX Corporation,Industrials,Railroads,ICB
+DDOG,Datadog,Technology,Software,ICB
+DXCM,DexCom,Health Care,Medical/Dental Instruments,ICB
+FANG,Diamondback Energy,Energy,Oil & Gas Production,ICB
+DASH,DoorDash,Technology,Software,ICB
+EXC,Exelon,Utilities,Power Generation,ICB
+FAST,Fastenal,Industrials,Construction & Materials,ICB
+FER,Ferrovial,Industrials,"Military, Government, Technical",ICB
+FTNT,Fortinet,Technology,Computer Peripheral Equipment,ICB
+GEHC,GE HealthCare,Health Care,Medical Electronics,ICB
+GILD,Gilead Sciences,Health Care,Biotechnology,ICB
+HONA,Honeywell Aerospace,Industrials,Aerospace,ICB
+HON,Honeywell Technologies,Industrials,Diversified Industrials,ICB
+IDXX,Idexx Laboratories,Health Care,Biotechnology,ICB
+INTC,Intel,Technology,Semiconductors,ICB
+INTU,Intuit,Technology,Computer Software,ICB
+ISRG,Intuitive Surgical,Health Care,Industrial Specialties,ICB
+KDP,Keurig Dr Pepper,Consumer Staples,Soft Drinks,ICB
+KLAC,KLA Corporation,Technology,Electronic Components,ICB
+LRCX,Lam Research,Technology,Industrial Machinery,ICB
+LIN,Linde plc,Basic Materials,Major Chemicals,ICB
+LITE,Lumentum,Technology,Communication Equipment,ICB
+MAR,Marriott International,Consumer Discretionary,Hotels/Resorts,ICB
+MRVL,Marvell Technology,Technology,Semiconductors,ICB
+MELI,Mercado Libre,Consumer Discretionary,Catalog/Specialty Distribution,ICB
+META,Meta Platforms,Technology,Software,ICB
+MCHP,Microchip Technology,Technology,Semiconductors,ICB
+MU,Micron Technology,Technology,Semiconductors,ICB
+MSFT,Microsoft,Technology,Software,ICB
+MSTR,MicroStrategy,Technology,Software,ICB
+MRNA,Moderna,Health Care,Biotechnology,ICB
+MDLZ,Mondelez International,Consumer Staples,Packaged Foods,ICB
+MPWR,Monolithic Power Systems,Technology,Semiconductors,ICB
+MNST,Monster Beverage,Consumer Staples,Soft Drinks,ICB
+NBIS,Nebius Group,Technology,Computer Services,ICB
+NFLX,"Netflix, Inc.",Consumer Discretionary,Consumer Electronics,ICB
+NVDA,Nvidia,Technology,Semiconductors,ICB
+NXPI,NXP Semiconductors,Technology,Semiconductors,ICB
+ORLY,O'Reilly Automotive,Consumer Discretionary,Specialty Retailers,ICB
+ODFL,Old Dominion Freight Line,Industrials,Trucking,ICB
+PCAR,Paccar,Consumer Discretionary,Motor Vehicles,ICB
+PLTR,Palantir Technologies,Technology,Software,ICB
+PANW,Palo Alto Networks,Technology,Computer Peripheral Equipment,ICB
+PAYX,Paychex,Industrials,Diversified Commercial Services,ICB
+PYPL,PayPal,Industrials,Diversified Commercial Services,ICB
+PDD,PDD Holdings,Technology,EDP Services,ICB
+PEP,PepsiCo,Consumer Staples,Soft Drinks,ICB
+QCOM,Qualcomm,Technology,Semiconductors,ICB
+REGN,Regeneron Pharmaceuticals,Health Care,Biotechnology,ICB
+RKLB,Rocket Lab,Industrials,Aerospace,ICB
+ROP,Roper Technologies,Technology,Software,ICB
+ROST,Ross Stores,Consumer Discretionary,Clothing/Shoe/Accessory Stores,ICB
+SNDK,Sandisk,Technology,Electronic Components,ICB
+STX,Seagate Technology,Technology,Electronic Components,ICB
+SHOP,Shopify,Technology,Software,ICB
+SPCX,SpaceX,Telecommunications,Telecommunications Services,ICB
+SBUX,Starbucks,Consumer Discretionary,Restaurants,ICB
+SNPS,Synopsys,Technology,Software,ICB
+TMUS,T-Mobile US,Telecommunications,Telecommunications Services,ICB
+TTWO,Take-Two Interactive,Consumer Discretionary,Miscellaneous Amusement & Recreation Services,ICB
+TER,Teradyne,Technology,Semiconductors,ICB
+TSLA,"Tesla, Inc.",Consumer Discretionary,Automobiles & Parts,ICB
+TXN,Texas Instruments,Technology,Semiconductors,ICB
+TRI,Thomson Reuters,Technology,Software,ICB
+VRTX,Vertex Pharmaceuticals,Health Care,Biotechnology,ICB
+WMT,Walmart,Consumer Discretionary,Department/Specialty Retail Stores,ICB
+WDC,Western Digital,Technology,Electronic Components,ICB
+WDAY,"Workday, Inc.",Technology,Software,ICB
+XEL,Xcel Energy,Utilities,Conventional Electricity,ICB
