@@ -87,11 +87,18 @@ def test_bad_daily_table_preserves_previous_file_and_fails(tmp_path, fault):
 
 def test_stale_fred_is_independent_of_taiwan_sessions(tmp_path):
     body = fixture("SP500").split(b"2026-11-19")[0]
-    assert market.daily(tmp_path, NOW, getter({"SP500": body})) == 1
+    # 2026-12-08 起：FRED 落後 5 個交易日以內只記錄、不讓工作失敗（tests/test_fred_minor_lag.py）。
+    # 這裡落後 2 個交易日，所以結束碼是 0；判定本身（STALE、日期、freshness）和以前一樣。
+    assert market.daily(tmp_path, NOW, getter({"SP500": body})) == 0
     s = read_status(tmp_path)["SP500"]
     assert (s["result"], s["observed_date"], s["expected_date"]) == ("STALE", "2026-11-18", "2026-11-20")
     assert "STALE" in (tmp_path / "freshness.csv").read_text()
     assert (tmp_path / "SP500.csv").exists()
+    # 落後 6 個交易日（停在 11/12）就照舊失敗
+    older = fixture("SP500").split(b"2026-11-13")[0]
+    assert market.daily(tmp_path, NOW, getter({"SP500": older})) == 1
+    s = read_status(tmp_path)["SP500"]
+    assert (s["result"], s["observed_date"], s["expected_date"]) == ("STALE", "2026-11-12", "2026-11-20")
 
 
 def test_consensus_holiday_requires_fresh_responses_from_every_tw_source(tmp_path, monkeypatch):

@@ -263,6 +263,37 @@ def prior_session(name, day):
     return day
 
 
+# 幾個交易日以內的 FRED 落後只記錄、不讓整個工作失敗（2026-12-08）。
+# 這五個系列是研究用的背景資料，不進任何買賣判斷；FRED 本身常晚一兩天，而 GitHub 的排程
+# 啟動時間每天不同，一落在 FRED 更新前就整個工作失敗、寄一封失敗信（12/02、12/03、12/04、12/08 共四封）。
+# 超過這個天數才代表「真的壞了、要換來源」，那時照舊失敗。DEXTAUS 一週才發布一次，所以放寬到三週。
+FRED_FAIL_AFTER = {"SP500": 5, "VIXCLS": 5, "DGS10": 5, "DFF": 5, "DEXTAUS": 15}
+
+
+def sessions_behind(name, observed, expected):
+    """observed 之後、到 expected 為止（含）有幾個該系列的營業日。讀不懂日期時回傳 None。"""
+    try:
+        day, end = dt.date.fromisoformat(str(observed)), dt.date.fromisoformat(str(expected))
+    except ValueError:
+        return None
+    count = 0
+    while day < end:
+        day += dt.timedelta(days=1)
+        count += us_business(name, day)
+    return count
+
+
+def minor_fred_lag(status):
+    """{名稱: 落後幾個交易日}：FRED 系列的 STALE，而且落後天數還在 FRED_FAIL_AFTER 以內。"""
+    minor = {}
+    for name, row in status.items():
+        if name in FRED and row["result"] == "STALE":
+            behind = sessions_behind(name, row["observed_date"], row["expected_date"])
+            if behind is not None and behind <= FRED_FAIL_AFTER[name]:
+                minor[name] = behind
+    return minor
+
+
 def expected_date(name, now):
     if name not in FRED:
         return expected_trading_day(now.astimezone(TPE))
@@ -418,7 +449,16 @@ def daily(out, now, getter=download, history_problems=None, scheduled=None):
     write_csv(out / "status.csv", STATUS, status.values())
     issues = " / ".join(f"{n}={r['result']}" for n, r in status.items() if r["result"] != "OK")
     repeated = already_reported(previous, status) if scheduled else []
-    blocking = [n for n, r in status.items() if r["result"] in ("FAIL", "STALE") and n not in repeated]
+    minor = minor_fred_lag(status)
+    blocking = [n for n, r in status.items()
+                if r["result"] in ("FAIL", "STALE") and n not in repeated and n not in minor]
+    if minor:
+        issues += " / FRED 短期落後，只記錄不讓工作失敗: " + " ".join(
+            f"{n}（落後 {d} 個交易日，超過 {FRED_FAIL_AFTER[n]} 才失敗）" for n, d in minor.items())
+        for name, behind in minor.items():
+            print(f"::warning::{name} 落後 {behind} 個交易日（觀測 {status[name]['observed_date']}，預期 "
+                  f"{status[name]['expected_date']}）；{FRED_FAIL_AFTER[name]} 個交易日以內只記錄")
+    repeated = [n for n in repeated if n not in minor]
     if repeated:
         issues += " / 同一落後上一輪已通報，本次不重複警示: " + " ".join(repeated)
         for name in repeated:   # 綠燈的執行紀錄上仍然看得到

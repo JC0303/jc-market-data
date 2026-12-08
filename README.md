@@ -23,7 +23,7 @@ GitHub Actions 每週一至五台北 18:40 排程更新 `data/market/`。每列�
 | status | 各來源的檔內最新日、本次實際觀測日、預期日、是否新鮮、保留舊檔、錯誤原因、歷史起日及列數。台灣法人、信用與期貨另列相對指數檔的缺日數 |
 | freshness | 本次整體判定及異常來源 |
 
-使用資料時先讀 `freshness.csv` 和 `status.csv`。FAIL 代表請求或解析失敗，STALE 代表觀測日落後。這兩種情況保留該來源原檔，排程以非零狀態結束。唯一例外（2026-12-07）：FRED 序列的同一個 STALE（觀測日、預期日都和上一輪相同）在排程執行時只讓工作失敗一次，之後 status.csv 與 freshness.csv 仍寫 STALE、執行紀錄留一則警告，但不再以非零結束；落後擴大、變成 FAIL、手動執行，都照舊非零。台灣各來源都成功回應且一致停在同一較早日，列為 HOLIDAY_SUSPECT；美國各序列另依紐約時區檢查。可用 `python scripts/fetch_market.py --backfill-from 2023-11-01` 依官方日期回補。各檔實際涵蓋日期、缺口及發布時差見[端點實測報告](docs/market_overview_report.md)。
+使用資料時先讀 `freshness.csv` 和 `status.csv`。FAIL 代表請求或解析失敗，STALE 代表觀測日落後。這兩種情況保留該來源原檔，排程以非零狀態結束。唯一例外（2026-12-07）：FRED 序列的同一個 STALE（觀測日、預期日都和上一輪相同）在排程執行時只讓工作失敗一次，之後 status.csv 與 freshness.csv 仍寫 STALE、執行紀錄留一則警告，但不再以非零結束；落後擴大、變成 FAIL、手動執行，都照舊非零。2026-12-08 再加一條：FRED 五個序列（研究用背景資料，不進買賣判斷）落後在 5 個交易日以內（DEXTAUS 15 個）時，狀態照樣寫 STALE、執行紀錄留警告，但不以非零結束；超過才失敗。台股來源沒有這個寬限。台灣各來源都成功回應且一致停在同一較早日，列為 HOLIDAY_SUSPECT；美國各序列另依紐約時區檢查。可用 `python scripts/fetch_market.py --backfill-from 2023-11-01` 依官方日期回補。各檔實際涵蓋日期、缺口及發布時差見[端點實測報告](docs/market_overview_report.md)。
 
 2026-11-25 更新：FRED 已驗證的觀測會寫入原始資料日。NORMAL_LAG 表示在該序列容忍的發布時差內，超過才列 STALE。各序列政策與官方發布依據在 `scripts/market_sources.py`。上市信用交易官方回覆當日尚無資料會列 WAITING；未公布日列在 status.csv 的 pending_dates，下次執行會再查。當日狀態與三年歷史缺日數分開記錄。
 

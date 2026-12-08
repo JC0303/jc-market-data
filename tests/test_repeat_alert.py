@@ -29,6 +29,13 @@ def as_scheduled_run(monkeypatch):
     monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
 
 
+@pytest.fixture(autouse=True)
+def every_stale_counts(monkeypatch):
+    """這個檔測的是「同一個落後只警示一次」。2026-12-08 另外加了「幾天內的 FRED 落後不失敗」
+    （tests/test_fred_minor_lag.py），這裡把那個寬限關掉，才測得到重複警示本身的邏輯。"""
+    monkeypatch.setattr(market, "FRED_FAIL_AFTER", {name: 0 for name in market.FRED})
+
+
 @pytest.fixture
 def fred_only(monkeypatch):
     """台股固定檔只有 2026-11-23 那一天，放到 12 月會全部失敗、蓋掉要測的東西，所以這裡只跑 FRED 五個系列。"""
