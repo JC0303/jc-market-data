@@ -355,3 +355,35 @@ def test_a_missing_table_says_which_tables_were_seen(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "Category|All-Time Highs" in out
     assert len(status(tmp_path)["ndx"]["error"]) <= 300
+
+
+def test_nasdaq100_table_is_found_on_its_own_list_page_when_the_index_article_drops_it(tmp_path, capsys):
+    # 2026-12-09 real run: the 'Nasdaq-100' article no longer carries the components table
+    # (only All-Time Highs, yearly and milestone tables and a 'List of NASDAQ-100 companies' navbox).
+    asked = []
+
+    def fetch(title):
+        asked.append(title)
+        if title == "Nasdaq-100":
+            return ndx_page().split('<table class="wikitable sortable"')[0]
+        if title == "List of Nasdaq-100 companies":
+            return ndx_page()
+        if title in uni.PAGES["sp500"][0] or title.startswith("List of S&P"):
+            return good(title)
+        raise ValueError("API error missingtitle")
+
+    assert uni.run(tmp_path, NOW, fetch) == 0
+    assert len(read(tmp_path / "ndx.csv")) == 101
+    assert "List of Nasdaq-100 companies" in asked
+    assert "ndx OK 101 (List of Nasdaq-100 companies)" in capsys.readouterr().out
+
+
+def test_nasdaq100_every_candidate_page_failing_keeps_all_reasons(tmp_path):
+    def fetch(title):
+        if title.startswith("List of S&P"):
+            return good(title)
+        raise ValueError(f"API error missingtitle for {title}")
+
+    assert uni.run(tmp_path, NOW, fetch) == 1          # no list yet at all
+    error = status(tmp_path)["ndx"]["error"]
+    assert "List of Nasdaq-100 companies" in error and "Nasdaq-100" in error

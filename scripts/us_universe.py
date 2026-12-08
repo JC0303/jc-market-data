@@ -63,12 +63,15 @@ NDX = {
     "sectors": {"ICB": ICB_INDUSTRIES, "GICS": SECTORS},
     "scheme": "Classification",
 }
-# list name -> (page title, fewest and most rows that can be right, how to read it)
+# list name -> (page title, or titles tried in order, fewest and most rows that can be right, how to read it).
+# Nasdaq-100: on 2026-12-09 the 'Nasdaq-100' article no longer carried the components table (only
+# record, milestone and yearly tables and a 'List of NASDAQ-100 companies' navbox), so the list page
+# is tried first and the article last.
 PAGES = {
     "sp500": ("List of S&P 500 companies", 495, 510, SP),
     "sp400": ("List of S&P 400 companies", 390, 410, SP),
     "sp600": ("List of S&P 600 companies", 590, 610, SP),
-    "ndx": ("Nasdaq-100", 97, 106, NDX),
+    "ndx": (("List of Nasdaq-100 companies", "List of NASDAQ-100 companies", "Nasdaq-100"), 97, 106, NDX),
 }
 SYMBOL = re.compile(r"^[A-Z]{1,5}([.\-][A-Z]{1,2})?$")
 STATUS = ("list", "result", "count", "last_ok_utc", "checked_utc", "error")
@@ -228,20 +231,28 @@ def run(out=OUT, now=None, fetch=download):
     now = now or dt.datetime.now(dt.timezone.utc)
     stamp = now.strftime("%Y-%m-%dT%H:%M:%S+00:00")
     before, status, failed = read_status(out), [], False
-    for name, (title, low, high, spec) in PAGES.items():
+    for name, (titles, low, high, spec) in PAGES.items():
         path = out / f"{name}.csv"
         last_ok = (before.get(name) or {}).get("last_ok_utc", "")
-        try:
-            rows = constituents(fetch(title), low, high, spec)
-            size = sum(len(",".join(row.values()).encode("utf-8")) + 1 for row in rows)
-            if size > MAX_BYTES:
-                raise ValueError(f"list would be about {size} bytes, over the {MAX_BYTES} limit")
+        several = not isinstance(titles, str)
+        errors = []
+        for title in (titles if several else (titles,)):
+            try:
+                rows = constituents(fetch(title), low, high, spec)
+                size = sum(len(",".join(row.values()).encode("utf-8")) + 1 for row in rows)
+                if size > MAX_BYTES:
+                    raise ValueError(f"list would be about {size} bytes, over the {MAX_BYTES} limit")
+                break
+            except (ValueError, KeyError, TypeError, requests.RequestException) as exc:
+                errors.append(f"{title + ': ' if several else ''}{type(exc).__name__}: {exc}")
+        else:
+            rows = None
+        if rows is not None:
             write_csv(path, spec["columns"], rows)
             status.append(dict(list=name, result="OK", count=len(rows), last_ok_utc=stamp, checked_utc=stamp, error=""))
-            print(f"{name} OK {len(rows)}")
+            print(f"{name} OK {len(rows)}" + (f" ({title})" if several else ""))
             continue
-        except (ValueError, KeyError, TypeError, requests.RequestException) as exc:
-            error = f"{type(exc).__name__}: {exc}"
+        error = " | ".join(errors)
         kept = usable(path, spec["columns"])
         try:
             age = (now - dt.datetime.fromisoformat(last_ok)).days
