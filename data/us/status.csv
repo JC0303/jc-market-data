@@ -1,5 +1,5 @@
 list,result,count,last_ok_utc,checked_utc,error
-sp500,OK,503,2026-12-08T22:13:37+00:00,2026-12-08T22:13:37+00:00,
-sp400,OK,400,2026-12-08T22:13:37+00:00,2026-12-08T22:13:37+00:00,
-sp600,OK,603,2026-12-08T22:13:37+00:00,2026-12-08T22:13:37+00:00,
-ndx,MISSING,,,2026-12-08T22:13:37+00:00,ValueError: no table with Ticker|Symbol / Company|Security / ICB Industry|GICS Sector columns
+sp500,OK,503,2026-12-08T22:14:15+00:00,2026-12-08T22:14:15+00:00,
+sp400,OK,400,2026-12-08T22:14:15+00:00,2026-12-08T22:14:15+00:00,
+sp600,OK,603,2026-12-08T22:14:15+00:00,2026-12-08T22:14:15+00:00,
+ndx,MISSING,,,2026-12-08T22:14:15+00:00,"ValueError: no table with Ticker|Symbol / Company|Security / ICB Industry|GICS Sector columns (first rows seen: Nasdaq-100 Index from 1985 to October 23, 2026 (logarithmic scale); Category|All-Time Highs; Year|Closing level|Change in Indexin Points|Change in Indexin %; Milestone (closing)|Date of Re"
