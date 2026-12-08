@@ -749,3 +749,4 @@ date,dealer_net_twd,trust_net_twd,foreign_net_twd,total_net_twd,source_url,fetch
 2026-12-01,389633488,4030362523,7980382705,12400378716,https://www.tpex.org.tw/www/zh-tw/insti/summary?date=2026/12/01&response=json,2026-12-02T08:14:29+00:00
 2026-12-03,2372961485,2050874333,3571014575,7994850393,https://www.tpex.org.tw/www/zh-tw/insti/summary?date=2026/12/03&response=json,2026-12-03T12:52:15+00:00
 2026-12-04,-1180691433,2224195351,-12134710771,-11091206853,https://www.tpex.org.tw/www/zh-tw/insti/summary?date=2026/12/04&response=json,2026-12-04T19:25:24+00:00
+2026-12-07,-622486649,-1730281475,-75345881,-2428114005,https://www.tpex.org.tw/www/zh-tw/insti/summary?date=2026/12/07&response=json,2026-12-08T00:00:33+00:00
