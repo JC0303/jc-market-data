@@ -61,8 +61,33 @@ SIZES = {"List of S&P 500 companies": (503, "", ("Date added", "CIK", "Founded")
          "List of S&P 400 companies": (400, "M", ("SEC filings",)),
          "List of S&P 600 companies": (603, "S", ("SEC filings", "CIK"))}
 
+ICB = ["Technology", "Consumer Discretionary", "Health Care", "Industrials", "Telecommunications",
+       "Consumer Staples", "Utilities", "Energy", "Financials", "Real Estate", "Basic Materials"]
+
+
+def ndx_page(n=101, header=("Ticker", "Company", "ICB Industry", "ICB Subsector"), sectors=ICB, mutate=None):
+    """Shaped like the Wikipedia Nasdaq-100 article (2026-11-30): an 'All-Time Highs' table and a
+    yearly table come first, the constituents table uses Ticker / Company / ICB columns, and both
+    Alphabet share classes (GOOG, GOOGL) are listed, which is why it has 101 rows for 100 companies."""
+    rows = [["GOOGL", "Alphabet Inc. (Class A)", sectors[0], "Software"],
+            ["GOOG", "Alphabet Inc. (Class C)", sectors[0], "Software"]]
+    rows += [[f"N{s}", f"Nasdaq Co {i}", sectors[i % len(sectors)], "Sub"] for i, s in enumerate(symbols(n - 2))]
+    if mutate:
+        mutate(list(header), rows)
+    highs = ('<table class="wikitable"><tbody><tr><th>Category</th><th>All-Time Highs</th></tr>'
+             '<tr><td>Closing</td><td>26,000.00</td></tr></tbody></table>')
+    years = ('<table class="wikitable"><tbody><tr><th>Year</th><th>Closing level</th><th>Change in Index in Points</th></tr>'
+             '<tr><td>2025</td><td>25,000</td><td>4,000</td></tr></tbody></table>')
+    table = ('<table class="wikitable sortable" id="constituents"><tbody><tr>'
+             + "".join(f"<th>{h}<sup>[1]</sup>\n</th>" for h in header) + "</tr>"
+             + "".join("<tr>" + "".join(f"<td>{c}\n</td>" for c in r) + "</tr>" for r in rows)
+             + "</tbody></table>")
+    return '<div class="mw-parser-output"><p>The Nasdaq-100 is a stock market index.</p>' + highs + years + table + "</div>"
+
 
 def good(title):
+    if title == "Nasdaq-100":
+        return ndx_page()
     n, prefix, extra = SIZES[title]
     return page(n, prefix, extra)
 
@@ -248,3 +273,73 @@ def test_list_files_are_approved_public_data_and_nothing_else_under_data_us():
     for name in ("sp500", "sp400", "sp600", "status"):
         assert f"data/us/{name}.csv" in check_public.ALLOWED_DATA
     assert "data/us/notes.csv" not in check_public.ALLOWED_DATA
+
+
+# ---- Nasdaq-100 (2026-12-09, OPEN_ITEMS 29(a), JC agreed 2026-12-08) ----
+# The US screen only covered the S&P 1500. Large Nasdaq-100 members outside it (foreign
+# filers such as ASML or ARM, and new members such as ANT from 2026-12-21) were never
+# screened. A fourth list fills that gap.
+
+NDX_HEADER = ("Symbol", "Security", "Sector", "Sub-Industry", "Classification")
+
+
+def test_nasdaq100_list_is_written_in_its_own_small_file(tmp_path):
+    assert uni.run(tmp_path, NOW, good) == 0
+    path = tmp_path / "ndx.csv"
+    assert path.exists(), "no Nasdaq-100 list was produced"
+    rows = read(path)
+    assert len(rows) == 101
+    # The sheet reads columns A-C (symbol, name, sector); the sector scheme is said, not hidden
+    # under a 'GICS Sector' heading, because Wikipedia uses ICB for this index.
+    assert tuple(rows[0]) == NDX_HEADER
+    by_symbol = {r["Symbol"]: r for r in rows}
+    assert {"GOOG", "GOOGL"} <= set(by_symbol)                 # two share classes, not a duplicate
+    assert by_symbol["GOOGL"]["Classification"] == "ICB" and by_symbol["GOOGL"]["Sector"] == "Technology"
+    assert path.stat().st_size < 20_000
+    assert status(tmp_path)["ndx"]["result"] == "OK" and status(tmp_path)["ndx"]["count"] == "101"
+    # the S&P files are untouched in layout
+    assert tuple(read(tmp_path / "sp500.csv")[0]) == uni.COLUMNS
+
+
+def test_nasdaq100_still_read_if_wikipedia_switches_to_gics_headings(tmp_path):
+    gics = sorted(uni.SECTORS)
+
+    def fetch(title):
+        if title == "Nasdaq-100":
+            return ndx_page(header=("Company", "Symbol", "GICS Sector", "GICS Sub-Industry"), sectors=gics,
+                            mutate=lambda h, rows: [r.__setitem__(slice(0, 2), [r[1], r[0]]) for r in rows])
+        return good(title)
+
+    assert uni.run(tmp_path, NOW, fetch) == 0
+    rows = read(tmp_path / "ndx.csv")
+    assert len(rows) == 101 and rows[0]["Symbol"] == "GOOGL" and rows[0]["Security"].startswith("Alphabet")
+    assert rows[0]["Classification"] == "GICS"
+
+
+@pytest.mark.parametrize("fault", ["too_few", "duplicate", "unknown_sector", "no_table", "highs_table_only"])
+def test_a_bad_nasdaq100_page_never_replaces_a_good_file(tmp_path, fault):
+    assert uni.run(tmp_path, NOW, good) == 0
+    before = (tmp_path / "ndx.csv").read_bytes()
+
+    def broken(title):
+        if title != "Nasdaq-100":
+            return good(title)
+        if fault == "too_few":
+            return ndx_page(50)
+        if fault == "no_table":
+            return "<p>Wikipedia is having a problem.</p>"
+        if fault == "highs_table_only":
+            return ndx_page().split('<table class="wikitable sortable"')[0]
+        if fault == "duplicate":
+            return ndx_page(mutate=lambda h, rows: rows[5].__setitem__(0, rows[4][0]))
+        return ndx_page(mutate=lambda h, rows: rows[5].__setitem__(2, "Shipping and things"))
+
+    assert uni.run(tmp_path, NOW + dt.timedelta(days=7), broken) == 0
+    assert (tmp_path / "ndx.csv").read_bytes() == before
+    assert status(tmp_path)["ndx"]["result"] == "KEPT_PREVIOUS"
+    assert status(tmp_path)["sp400"]["result"] == "OK"
+
+
+def test_nasdaq100_list_may_be_committed_to_the_public_repo():
+    from scripts import check_public
+    assert "data/us/ndx.csv" in check_public.ALLOWED_DATA

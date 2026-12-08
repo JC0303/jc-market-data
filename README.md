@@ -33,3 +33,5 @@ GitHub Actions 每週一至五台北 18:40 排程更新 `data/market/`。每列�
 ## 美股名單（data/us）
 
 2026-12-07 起：`data/us/sp500.csv`、`sp400.csv`、`sp600.csv` 是 S&P 500／中型 400／小型 600 的成分股名單（代號、名稱、GICS 產業等五欄），每週一隨 SEC 工作更新。來源是維基百科三個清單頁的成分股表（二手來源；官方名單屬 S&P Dow Jones Indices，沒有免費版）。原因：試算表原本直接用 IMPORTHTML 讀維基百科，S&P 400 那一頁長大到超過 Google 的匯入上限後整份讀不到，美股初篩少了 400 檔卻沒有任何警示。抓不到或檢查不過（列數不在合理範圍、代號重複或格式不對、產業不是 GICS 11 類）時保留上一份，原因寫在 `data/us/status.csv`；上一份超過 35 天才讓工作失敗。
+
+2026-12-09 起另有 `data/us/ndx.csv`：Nasdaq-100 成分股（約 101 列，Alphabet 兩種股票都列）。美股初篩原本只涵蓋 S&P 1500，不在裡面的 Nasdaq-100 大型股（ASML、ARM 等外國公司與新加入的成分股）從來沒被篩過。來源是維基百科 Nasdaq-100 頁的成分股表；那張表用 ICB 產業分類（不是 GICS），所以這個檔的欄位是 Symbol、Security、Sector、Sub-Industry、Classification，最後一欄註明是 ICB 還是 GICS。檢查與保留上一份的規則和另外三份相同。
