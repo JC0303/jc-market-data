@@ -751,3 +751,4 @@ date,dealer_net_twd,trust_net_twd,foreign_net_twd,total_net_twd,source_url,fetch
 2026-12-03,7230148792,9232284681,34376843475,50839276948,https://wwwc.twse.com.tw/rwd/zh/fund/BFI82U?dayDate=20261203&type=day&response=json,2026-12-03T12:52:13+00:00
 2026-12-04,-4921278086,7405251221,-41218359239,-38734386104,https://wwwc.twse.com.tw/rwd/zh/fund/BFI82U?dayDate=20261204&type=day&response=json,2026-12-04T19:25:21+00:00
 2026-12-07,-3245709494,-6724625597,-10707134361,-20677469452,https://wwwc.twse.com.tw/rwd/zh/fund/BFI82U?dayDate=20261207&type=day&response=json,2026-12-08T00:44:59+00:00
+2026-12-08,1816047068,-5083084957,-24945966032,-28213003921,https://wwwc.twse.com.tw/rwd/zh/fund/BFI82U?dayDate=20261208&type=day&response=json,2026-12-08T22:03:55+00:00

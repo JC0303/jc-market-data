@@ -1,2 +1,2 @@
 checked_utc,verdict,note
-2026-12-08T00:45:22+00:00,STALE,SP500=STALE / VIXCLS=NORMAL_LAG / DGS10=NORMAL_LAG / DFF=NORMAL_LAG / DEXTAUS=STALE / FRED 短期落後，只記錄不讓工作失敗: SP500（落後 2 個交易日，超過 5 才失敗） DEXTAUS（落後 8 個交易日，超過 10 才失敗）
+2026-12-08T22:04:20+00:00,FAIL,tw_index=FAIL
