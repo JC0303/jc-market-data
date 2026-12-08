@@ -135,7 +135,8 @@ def constituents(html, low, high, spec=SP):
             break
     else:
         wanted = " / ".join("|".join(accepted) for accepted in list(spec["fields"].values())[:3])
-        raise ValueError(f"no table with {wanted} columns")
+        seen_headers = "; ".join("|".join(t[0][:6]) for t in parser.tables[:8] if t)
+        raise ValueError(f"no table with {wanted} columns (first rows seen: {seen_headers or 'no tables'})")
     columns = spec["columns"]
     symbol_col, name_col, sector_col = columns[:3]
     scheme = None
@@ -240,7 +241,7 @@ def run(out=OUT, now=None, fetch=download):
             print(f"{name} OK {len(rows)}")
             continue
         except (ValueError, KeyError, TypeError, requests.RequestException) as exc:
-            error = f"{type(exc).__name__}: {exc}"[:300]
+            error = f"{type(exc).__name__}: {exc}"
         kept = usable(path, spec["columns"])
         try:
             age = (now - dt.datetime.fromisoformat(last_ok)).days
@@ -249,7 +250,7 @@ def run(out=OUT, now=None, fetch=download):
         too_old = not kept or age is None or age > MAX_AGE_DAYS
         failed = failed or too_old
         result = "KEPT_PREVIOUS" if kept else "MISSING"
-        status.append(dict(list=name, result=result, count="", last_ok_utc=last_ok, checked_utc=stamp, error=error))
+        status.append(dict(list=name, result=result, count="", last_ok_utc=last_ok, checked_utc=stamp, error=error[:300]))
         level = "error" if too_old else "warning"
         print(f"::{level}::{name} {result}: {error} (last good list: {last_ok or 'never'})")
     write_csv(out / "status.csv", STATUS, status)
