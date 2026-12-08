@@ -343,3 +343,15 @@ def test_a_bad_nasdaq100_page_never_replaces_a_good_file(tmp_path, fault):
 def test_nasdaq100_list_may_be_committed_to_the_public_repo():
     from scripts import check_public
     assert "data/us/ndx.csv" in check_public.ALLOWED_DATA
+
+
+def test_a_missing_table_says_which_tables_were_seen(tmp_path, capsys):
+    # 2026-12-09: the first real run said only "no table with Ticker / Company / ICB Industry columns",
+    # which does not tell anyone what the page actually had.
+    def fetch(title):
+        return "<table><tr><th>Category</th><th>All-Time Highs</th></tr></table>" if title == "Nasdaq-100" else good(title)
+
+    uni.run(tmp_path, NOW, fetch)
+    out = capsys.readouterr().out
+    assert "Category|All-Time Highs" in out
+    assert len(status(tmp_path)["ndx"]["error"]) <= 300
