@@ -387,3 +387,22 @@ def test_nasdaq100_every_candidate_page_failing_keeps_all_reasons(tmp_path):
     assert uni.run(tmp_path, NOW, fetch) == 1          # no list yet at all
     error = status(tmp_path)["ndx"]["error"]
     assert "List of Nasdaq-100 companies" in error and "Nasdaq-100" in error
+
+
+def test_a_heading_broken_by_a_line_break_still_matches():
+    # Review 2026-12-09: '<br>' inside a heading was joined without a space ('ICBIndustry'),
+    # as the real log already showed for 'Change in Index<br>in Points'.
+    html = ndx_page().replace("<th>ICB Industry", "<th>ICB<br>Industry")
+    rows = uni.constituents(html, 97, 106, uni.NDX)
+    assert len(rows) == 101 and rows[0]["Classification"] == "ICB"
+
+
+def test_an_unnamed_column_never_leaks_into_an_optional_field():
+    # Review 2026-12-09: with no 'Headquarters Location' heading, a column with an empty heading
+    # was copied into it.
+    def mutate(header, rows):
+        header[4] = ""
+        for r in rows:
+            r[4] = "LEAKED"
+    rows = uni.constituents(page(400, mutate=mutate), 390, 410)
+    assert {r["Headquarters Location"] for r in rows} == {""}

@@ -97,6 +97,8 @@ class Tables(HTMLParser):
             self.cell = []
         elif tag in ("sup", "style", "script"):   # footnote markers and inline CSS are not cell text
             self.skip += 1
+        elif tag == "br" and self.cell is not None and self.depth == 1:
+            self.cell.append(" ")   # 'ICB<br>Industry' is 'ICB Industry', not 'ICBIndustry'
 
     def handle_endtag(self, tag):
         if tag == "table":
@@ -138,7 +140,7 @@ def constituents(html, low, high, spec=SP):
             break
     else:
         wanted = " / ".join("|".join(accepted) for accepted in list(spec["fields"].values())[:3])
-        seen_headers = "; ".join("|".join(t[0][:6]) for t in parser.tables[:8] if t)
+        seen_headers = "; ".join("|".join(t[0][:6]) for t in parser.tables[:12] if t)
         raise ValueError(f"no table with {wanted} columns (first rows seen: {seen_headers or 'no tables'})")
     columns = spec["columns"]
     symbol_col, name_col, sector_col = columns[:3]
@@ -153,7 +155,7 @@ def constituents(html, low, high, spec=SP):
         if len(cells) != len(header):
             raise ValueError(f"row has {len(cells)} cells, header has {len(header)}: {cells[:2]}")
         record = dict(zip(header, cells))
-        row = {name: record.get(chosen.get(name) or "", "") for name in columns}
+        row = {name: record.get(chosen[name], "") if chosen.get(name) else "" for name in columns}
         if spec["scheme"]:
             row[spec["scheme"]] = scheme
         symbol = row[symbol_col]

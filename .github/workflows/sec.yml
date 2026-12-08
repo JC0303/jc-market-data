@@ -29,7 +29,8 @@ jobs:
       # large) and the US screen silently lost 400 names. The three membership lists
       # are refreshed here weekly instead; a list that cannot be refreshed keeps its
       # previous file and only fails this job once that file is over 35 days old.
-      - name: Refresh S&P 500 / 400 / 600 constituent lists
+      # 2026-12-09: Nasdaq-100 added (data/us/ndx.csv) so large members outside the S&P 1500 are screened.
+      - name: Refresh S&P 500 / 400 / 600 and Nasdaq-100 constituent lists
         run: python scripts/us_universe.py
       - name: Fetch SEC frames
         if: "!cancelled()"
