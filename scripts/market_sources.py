@@ -36,6 +36,14 @@ def endpoint(name, start, end):
 # https://www.federalreserve.gov/releases/h10/
 FRED_GRACE = {"SP500": 1, "VIXCLS": 1, "DGS10": 1, "DFF": 1, "DEXTAUS": 1}
 
+
+# 幾個交易日以內的 FRED 落後只記錄、不讓整個工作失敗（2026-12-08）。
+# 這五個系列是研究用的背景資料，不進任何買賣判斷；FRED 本身常晚一兩天，而 GitHub 排程的
+# 啟動時間每天不同，一落在 FRED 更新前就整個工作失敗、寄一封失敗信（12/02、12/03、12/04、12/08 共四封）。
+# 超過這個天數才代表「真的壞了、要換來源」，那時照舊失敗。
+# DEXTAUS 一週才發布一次、預期日每週一次跳 5 個交易日：10 代表錯過第三次發布（最後一筆觀測約三週後）時失敗。
+FRED_FAIL_AFTER = {"SP500": 5, "VIXCLS": 5, "DGS10": 5, "DFF": 5, "DEXTAUS": 10}
+
 # 每個來源每輪最多補幾個交易日；0 關閉。
 TRICKLE_LIMIT = 20
 

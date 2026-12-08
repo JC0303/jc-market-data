@@ -18,6 +18,13 @@ UTC = dt.timezone.utc
 DEC8 = dt.datetime(2026, 12, 8, 0, 0, 50, tzinfo=UTC)      # run 的實際抓取時間
 
 
+@pytest.fixture(autouse=True)
+def no_ambient_trigger(monkeypatch):
+    """CI 的 pytest 步驟在排程執行時帶著 GITHUB_EVENT_NAME=schedule，本機沒有。
+    這裡一律清掉，需要時用 scheduled= 明講，測試才不會因為在哪裡跑而有不同結果。"""
+    monkeypatch.delenv("GITHUB_EVENT_NAME", raising=False)
+
+
 @pytest.fixture
 def fred_only(monkeypatch):
     monkeypatch.setattr(market, "COLUMNS", {name: ("value",) for name in market.FRED})
@@ -81,16 +88,17 @@ def test_daily_series_more_than_five_sessions_behind_fails(tmp_path, fred_only):
     assert "SP500（落後" not in freshness(tmp_path)["note"]
 
 
-def test_weekly_series_more_than_three_weeks_behind_fails(tmp_path, fred_only):
+def test_weekly_series_fails_once_it_is_more_than_ten_sessions_behind(tmp_path, fred_only):
     def stuck(last):
         rows = fixture("DEXTAUS").splitlines()
         body = b"\n".join([rows[0]] + [r for r in rows[1:] if r.split(b",")[0].decode() <= str(last)]) + b"\n"
         return morning(DEXTAUS=body)
 
-    assert market.sessions_behind("DEXTAUS", "2026-11-12", "2026-12-04") == 15
-    assert market.daily(tmp_path, DEC8, stuck(dt.date(2026, 11, 12))) == 0
+    assert market.sessions_behind("DEXTAUS", "2026-11-19", "2026-12-04") == 10
+    assert market.daily(tmp_path, DEC8, stuck(dt.date(2026, 11, 19))) == 0
+    assert market.sessions_behind("DEXTAUS", "2026-11-18", "2026-12-04") == 11
+    assert market.daily(tmp_path, DEC8, stuck(dt.date(2026, 11, 18))) == 1
     assert market.sessions_behind("DEXTAUS", "2026-11-10", "2026-12-04") == 16         # 11/11 退伍軍人節不算
-    assert market.daily(tmp_path, DEC8, stuck(dt.date(2026, 11, 10))) == 1
 
 
 def test_fetch_or_parse_failure_still_fails(tmp_path, fred_only):
@@ -120,7 +128,7 @@ def test_taiwan_sources_get_no_grace(tmp_path):
 
 
 def test_limits_are_the_documented_ones():
-    assert market.FRED_FAIL_AFTER == {"SP500": 5, "VIXCLS": 5, "DGS10": 5, "DFF": 5, "DEXTAUS": 15}
+    assert market.FRED_FAIL_AFTER == {"SP500": 5, "VIXCLS": 5, "DGS10": 5, "DFF": 5, "DEXTAUS": 10}
     assert set(market.FRED_FAIL_AFTER) == set(market.FRED)
 
 
@@ -135,3 +143,51 @@ def test_a_failure_that_still_carries_recent_dates_gets_no_grace(tmp_path, fred_
     s = read_status(tmp_path)["DEXTAUS"]
     assert s["result"] == "FAIL" and s["observed_date"] == "2026-11-23" and s["expected_date"] == "2026-12-04"
     assert code == 1
+
+
+def test_grace_is_the_same_for_scheduled_and_manual_runs(tmp_path, fred_only):
+    assert market.daily(tmp_path / "a", DEC8, morning(), scheduled=True) == 0
+    assert market.daily(tmp_path / "b", DEC8, morning(), scheduled=False) == 0
+    for sub in ("a", "b"):
+        assert read_status(tmp_path / sub)["SP500"]["result"] == "STALE"
+
+
+def test_dextaus_stuck_for_good_walked_forward_through_real_schedule(tmp_path, fred_only):
+    """DEXTAUS 永遠停在 11/23，其他四個系列正常。排程每天跑，再加一次手動。
+    綠 → 第三次發布錯過那天紅一次 → 同一落後不重複 → 下一次發布後再紅一次。"""
+    def body():
+        changes = {name: series(name, dt.date(2026, 12, 24)) for name in ("SP500", "VIXCLS", "DGS10", "DFF")}
+        changes["DEXTAUS"] = series("DEXTAUS", dt.date(2026, 11, 23))
+        return getter(changes)
+
+    def run(month, day, hour=12, scheduled=True):
+        code = market.daily(tmp_path, dt.datetime(2026, month, day, hour, 0, tzinfo=UTC), body(), scheduled=scheduled)
+        row = read_status(tmp_path)["DEXTAUS"]
+        behind = market.sessions_behind("DEXTAUS", row["observed_date"], row["expected_date"])
+        return code, row["result"], behind, freshness(tmp_path)["note"]
+
+    assert run(12, 8)[:3] == (0, "STALE", 8)                      # 錯過兩次發布：只記錄
+    code, result, behind, note = run(12, 9)
+    assert (code, result, behind) == (0, "STALE", 8)
+    assert "只記錄不讓工作失敗" in note and "已通報" not in note     # 寬限內的不會同時被說成「已通報」
+    assert run(12, 14)[:3] == (0, "STALE", 8)                     # 週一發布前
+    assert run(12, 15)[:3] == (1, "STALE", 13)                    # 錯過第三次發布：失敗（通知一次）
+    code, result, behind, note = run(12, 16)
+    assert (code, result, behind) == (0, "STALE", 13) and "已通報" in note   # 同一個落後不重複
+    assert run(12, 16, hour=13, scheduled=False)[:3] == (1, "STALE", 13)     # 手動檢查仍然是紅的
+    assert run(12, 21)[:3] == (0, "STALE", 13)
+    assert run(12, 22)[:3] == (1, "STALE", 18)                    # 再錯過一次：再通知一次
+    assert run(12, 23)[:3] == (0, "STALE", 18)
+
+
+def test_daily_series_stuck_for_good_goes_red_on_the_sixth_session_and_stays_red(tmp_path, fred_only):
+    def body():
+        changes = {name: series(name, dt.date(2026, 12, 24)) for name in ("VIXCLS", "DGS10", "DFF", "DEXTAUS")}
+        changes["SP500"] = series("SP500", dt.date(2026, 12, 3))
+        return getter(changes)
+
+    codes = {}
+    for day in (8, 9, 10, 11, 14, 15, 16):
+        codes[day] = market.daily(tmp_path, dt.datetime(2026, 12, day, 12, 0, tzinfo=UTC), body(), scheduled=True)
+    # 12:00 UTC（紐約早上 7 點）預期的是前一個交易日：12/08 落後 2 … 12/11 落後 5，12/14 落後 6
+    assert codes == {8: 0, 9: 0, 10: 0, 11: 0, 14: 1, 15: 1, 16: 1}

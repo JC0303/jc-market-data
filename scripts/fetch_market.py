@@ -18,10 +18,10 @@ import holidays
 from functools import lru_cache
 
 if __package__:
-    from .market_sources import COLUMNS, DAILY, FRED, FRED_GRACE, INDEX, endpoint
+    from .market_sources import COLUMNS, DAILY, FRED, FRED_FAIL_AFTER, FRED_GRACE, INDEX, endpoint
     from .fetch_tw import TPE, expected_trading_day
 else:
-    from market_sources import COLUMNS, DAILY, FRED, FRED_GRACE, INDEX, endpoint
+    from market_sources import COLUMNS, DAILY, FRED, FRED_FAIL_AFTER, FRED_GRACE, INDEX, endpoint
     from fetch_tw import TPE, expected_trading_day
 
 OUT = Path(__file__).resolve().parents[1] / "data/market"
@@ -263,13 +263,6 @@ def prior_session(name, day):
     return day
 
 
-# 幾個交易日以內的 FRED 落後只記錄、不讓整個工作失敗（2026-12-08）。
-# 這五個系列是研究用的背景資料，不進任何買賣判斷；FRED 本身常晚一兩天，而 GitHub 的排程
-# 啟動時間每天不同，一落在 FRED 更新前就整個工作失敗、寄一封失敗信（12/02、12/03、12/04、12/08 共四封）。
-# 超過這個天數才代表「真的壞了、要換來源」，那時照舊失敗。DEXTAUS 一週才發布一次，所以放寬到三週。
-FRED_FAIL_AFTER = {"SP500": 5, "VIXCLS": 5, "DGS10": 5, "DFF": 5, "DEXTAUS": 15}
-
-
 def sessions_behind(name, observed, expected):
     """observed 之後、到 expected 為止（含）有幾個該系列的營業日。讀不懂日期時回傳 None。"""
     try:
@@ -347,8 +340,10 @@ def save_series(out, name, rows, new):
 
 def daily(out, now, getter=download, history_problems=None, scheduled=None):
     """scheduled：這一輪是不是 GitHub 排程啟動的（預設讀 GITHUB_EVENT_NAME）。
-    只有排程啟動的執行才會略過「已通報過的同一落後」；手動重跑一律照實失敗，
-    這樣有人手動檢查「修好了沒」時，不會因為綠燈而誤以為資料已經新了。"""
+    只有排程啟動的執行才會略過「已通報過的同一落後」；手動重跑不略過，
+    這樣有人手動檢查「修好了沒」時，不會因為綠燈而誤以為資料已經新了。
+    另一條規則和怎麼啟動無關：FRED 系列落後在 FRED_FAIL_AFTER 個交易日以內只記錄、不失敗
+    （排程與手動都一樣；狀態檔與輸出仍寫 STALE 並留警告）。"""
     if scheduled is None:
         scheduled = os.environ.get("GITHUB_EVENT_NAME") == "schedule"
     out.mkdir(parents=True, exist_ok=True)
