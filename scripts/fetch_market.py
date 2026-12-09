@@ -203,6 +203,13 @@ def _download(target, url, params, is_fred, client, headers):
                 raise
             time.sleep(10 * (attempt + 1))
             continue
+        except requests.ConnectionError:
+            # 2026-12-08 22:04 UTC: TWSE reset the connection once (ConnectionResetError 104);
+            # a rerun 15 minutes later worked. Up to three tries, then the error stands.
+            if attempt == 2:
+                raise
+            time.sleep(10 * (attempt + 1))
+            continue
         if 500 <= response.status_code < 600 and attempt < 2:
             # 2026-12-02: TPEx's CDN returned 525 once and the next request worked.
             time.sleep(10 * (attempt + 1))

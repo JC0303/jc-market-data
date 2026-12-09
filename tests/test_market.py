@@ -389,3 +389,50 @@ def test_persistent_server_error_still_fails_after_three_tries(monkeypatch):
     with pytest.raises(requests.HTTPError, match='HTTP 525'):
         market.download('https://www.tpex.org.tw/')
     assert len(replies) == 3
+
+
+def test_connection_reset_is_retried(monkeypatch):
+    # 2026-12-08 22:04 UTC (scheduled run 48172117620): TWSE reset the connection once
+    # ("Connection aborted. ConnectionResetError(104)"); tw_index went FAIL and the whole run
+    # failed and e-mailed JC. A manual rerun 15 minutes later fetched the same page fine.
+    import requests
+    calls = []
+    def get(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise requests.ConnectionError("('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer'))")
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b'{}'
+        return response
+    monkeypatch.setattr(market.time, 'sleep', lambda s: None)
+    monkeypatch.setattr(requests, 'get', get)
+    body, _ = market.download('https://wwwc.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date=20261201&response=json')
+    assert body == b'{}' and len(calls) == 2
+
+
+def test_connection_reset_every_time_still_fails_after_three_tries(monkeypatch):
+    import requests
+    calls = []
+    def get(*args, **kwargs):
+        calls.append(1)
+        raise requests.ConnectionError("Connection reset by peer")
+    monkeypatch.setattr(market.time, 'sleep', lambda s: None)
+    monkeypatch.setattr(requests, 'get', get)
+    with pytest.raises(requests.ConnectionError):
+        market.download('https://wwwc.twse.com.tw/')
+    assert len(calls) == 3
+
+
+def test_non_fred_timeouts_are_still_not_retried(monkeypatch):
+    # Unchanged on purpose: a TWSE/TPEx page that hangs is not retried (each try can take 35 s).
+    import requests
+    calls = []
+    def get(*args, **kwargs):
+        calls.append(1)
+        raise requests.ReadTimeout("read timed out")
+    monkeypatch.setattr(market.time, 'sleep', lambda s: None)
+    monkeypatch.setattr(requests, 'get', get)
+    with pytest.raises(requests.ReadTimeout):
+        market.download('https://wwwc.twse.com.tw/')
+    assert len(calls) == 1

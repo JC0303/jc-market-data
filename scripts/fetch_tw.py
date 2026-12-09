@@ -95,8 +95,26 @@ def stored_bytes(name, body):
     numbers, columns and line breaks are untouched. Other sources are already UTF-8
     and are stored byte for byte."""
     if name in ("tpex_close", "tpex_pe"):
-        return body.decode("cp950", errors="replace").encode("utf-8")
+        text = body.decode("cp950", errors="replace")
+        if name == "tpex_close":
+            text = drop_warrant_rows(text)
+        return text.encode("utf-8")
     return body
+
+
+def drop_warrant_rows(text):
+    """2026-12-09: Google's IMPORTDATA stops at about 2 MB, and the 12/08 file was 2,007,952
+    bytes, so the spreadsheet's 上櫃行情 tab went #N/A and every OTC stock looked untraded.
+    ~12,750 of its ~13,800 rows are warrants (six-character codes starting with 7, e.g. 700123 or 72572U), 1.85 MB
+    that no screen uses. Only those rows are left out; stocks, ETFs, ETNs, the title, date,
+    header and footer lines stay exactly as received."""
+    kept = []
+    for line in text.splitlines(keepends=True):
+        code = line.split(",", 1)[0].strip().strip('"')
+        if len(code) == 6 and code.startswith("7") and code[:5].isdigit():
+            continue
+        kept.append(line)
+    return "".join(kept)
 
 
 def parse_data_date(name, body):
