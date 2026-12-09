@@ -38,7 +38,7 @@ GOOGLE_IMPORT_LIMIT = 2_000_000  # observed: 1,993,825 bytes imported, 2,007,952
 
 
 def test_a_day_like_2026_12_08_stays_far_below_the_import_limit():
-    # 12/08 had 12,759 warrant rows; real rows are longer than this sample, so use more of them
+    # 12/08 had 12,753 warrant rows; real rows are longer than this sample, so use more of them
     body = source(16_000)
     assert len(body.decode("cp950").encode("utf-8")) > GOOGLE_IMPORT_LIMIT   # what was stored before
     stored = fetch_tw.stored_bytes("tpex_close", body)

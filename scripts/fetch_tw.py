@@ -4,6 +4,9 @@ Google Sheets IMPORTDATA was refused by TWSE/TPEx on 2026-11-12 ("Could not fetc
 This job downloads the same files from GitHub Actions and commits them to data/tw/,
 so the sheet can read them from raw.githubusercontent.com instead.
 
+Since 2026-12-09 the public tpex_close.csv leaves out warrant rows (6-character codes
+starting with 7) so it stays under Google's ~2 MB import limit; see drop_warrant_rows().
+
 DATA-05 fix (2026-11-15): every file's own data date is now parsed out of its contents and
 written to data/tw/status.csv and data/tw/freshness.csv. The job exits non-zero when a source
 failed or when the data is older than the expected trading day, so a stale feed can no longer
@@ -109,7 +112,7 @@ def drop_warrant_rows(text):
     that no screen uses. Only those rows are left out; stocks, ETFs, ETNs, the title, date,
     header and footer lines stay exactly as received."""
     kept = []
-    for line in text.splitlines(keepends=True):
+    for line in re.findall(r"[^\n]*\n|[^\n]+$", text):  # split on \n only
         code = line.split(",", 1)[0].strip().strip('"')
         if len(code) == 6 and code.startswith("7") and code[:5].isdigit():
             continue

@@ -424,15 +424,33 @@ def test_connection_reset_every_time_still_fails_after_three_tries(monkeypatch):
     assert len(calls) == 3
 
 
-def test_non_fred_timeouts_are_still_not_retried(monkeypatch):
+@pytest.mark.parametrize('error', ['ReadTimeout', 'ConnectTimeout'])
+def test_non_fred_timeouts_are_still_not_retried(monkeypatch, error):
     # Unchanged on purpose: a TWSE/TPEx page that hangs is not retried (each try can take 35 s).
+    # ConnectTimeout is a subclass of ConnectionError, so this also pins the except-clause order.
     import requests
     calls = []
     def get(*args, **kwargs):
         calls.append(1)
-        raise requests.ReadTimeout("read timed out")
+        raise getattr(requests, error)("timed out")
     monkeypatch.setattr(market.time, 'sleep', lambda s: None)
     monkeypatch.setattr(requests, 'get', get)
-    with pytest.raises(requests.ReadTimeout):
+    with pytest.raises(getattr(requests, error)):
         market.download('https://wwwc.twse.com.tw/')
     assert len(calls) == 1
+
+
+def test_connection_broken_while_reading_is_retried(monkeypatch):
+    import requests
+    calls = []
+    def get(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise requests.exceptions.ChunkedEncodingError("Connection broken: ConnectionResetError(104)")
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b'{}'
+        return response
+    monkeypatch.setattr(market.time, 'sleep', lambda s: None)
+    monkeypatch.setattr(requests, 'get', get)
+    assert market.download('https://www.tpex.org.tw/')[0] == b'{}' and len(calls) == 2

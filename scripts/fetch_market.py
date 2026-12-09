@@ -203,7 +203,7 @@ def _download(target, url, params, is_fred, client, headers):
                 raise
             time.sleep(10 * (attempt + 1))
             continue
-        except requests.ConnectionError:
+        except (requests.ConnectionError, requests.exceptions.ChunkedEncodingError):
             # 2026-12-08 22:04 UTC: TWSE reset the connection once (ConnectionResetError 104);
             # a rerun 15 minutes later worked. Up to three tries, then the error stands.
             if attempt == 2:
