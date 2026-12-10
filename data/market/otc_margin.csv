@@ -751,3 +751,4 @@ date,financing_units,short_units,financing_thousand_twd,source_url,fetched_utc
 2026-12-04,1897357,24690,133632518,https://www.tpex.org.tw/www/zh-tw/margin/balance?date=2026/12/04&response=json,2026-12-04T19:25:30+00:00
 2026-12-07,1888891,22484,132547626,https://www.tpex.org.tw/www/zh-tw/margin/balance?date=2026/12/07&response=json,2026-12-08T00:45:08+00:00
 2026-12-08,1891089,24923,132279780,https://www.tpex.org.tw/www/zh-tw/margin/balance?date=2026/12/08&response=json,2026-12-08T22:19:24+00:00
+2026-12-09,1903331,25732,133566904,https://www.tpex.org.tw/www/zh-tw/margin/balance?date=2026/12/09&response=json,2026-12-10T01:05:45+00:00
