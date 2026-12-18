@@ -1,9 +1,9 @@
 {
-  "checked_utc": "2026-12-17 16:21 UTC",
-  "checked_taipei": "2026-12-18 00:21",
+  "checked_utc": "2026-12-18 16:06 UTC",
+  "checked_taipei": "2026-12-19 00:06",
   "verdict": "OK",
   "note": "all sources fresh",
-  "expected_trading_day": "2026-12-17",
+  "expected_trading_day": "2026-12-18",
   "expected_revenue_month": "2026-11",
   "failed": [],
   "stale": [],
