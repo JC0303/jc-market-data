@@ -79,9 +79,125 @@ def get(url):
     raise SystemExit(f"failed: {url} ({last})")
 
 
+_FRAMES = {}
+
+
+def frame_facts(concept, period):
+    """cik -> {"start", "end", "val"} of one frame (each frame is downloaded once per run)."""
+    key = (concept, period)
+    if key not in _FRAMES:
+        j = get(f"https://data.sec.gov/api/xbrl/frames/us-gaap/{concept}/USD/{period}.json")
+        _FRAMES[key] = {d["cik"]: d for d in (j or {}).get("data", [])}
+    return _FRAMES[key]
+
+
 def frame(concept, period):
-    j = get(f"https://data.sec.gov/api/xbrl/frames/us-gaap/{concept}/USD/{period}.json")
-    return {d["cik"]: d["val"] for d in (j or {}).get("data", [])}
+    return {cik: d["val"] for cik, d in frame_facts(concept, period).items()}
+
+
+# Companies whose fiscal year does not end in December (AAPL, MU, AVGO, ...) file
+# Q1-Q3 as single quarters (10-Q) but Q4 only inside the full-year 10-K figure, so
+# SEC's calendar frame for that quarter has no entry for them. Their fiscal Q4 is
+# derived as reported full year minus the three reported quarters (an identity on
+# filed numbers, not an estimate) and labelled with DERIVED in revenue_concept.
+DERIVED = " (FY minus Q1-Q3)"
+# A fourth quarter whose first day cannot be found (the Q1-Q3 frames do not tile the
+# year) is placed by its last ~13 weeks: midpoint = fiscal-year end minus this many days.
+Q4_HALF_DAYS = 45
+
+
+def _day(s):
+    return dt.date.fromisoformat(s)
+
+
+def _quarter_bounds(y, q):
+    start = dt.date(y, 3 * q - 2, 1)
+    end = dt.date(y + (q == 4), (3 * q) % 12 + 1, 1) - dt.timedelta(days=1)
+    return start, end
+
+
+def _previous_quarters(y, q, n):
+    out = []
+    for _ in range(n):
+        y, q = (y - 1, 4) if q == 1 else (y, q - 1)
+        out.append(f"CY{y}Q{q}")
+    return out
+
+
+def _tile_q4(fy, quarters):
+    """(Q4 start, Q1-Q3 total) when three single-quarter facts tile the fiscal year from its start, else None."""
+    by_start = {_day(d["start"]): d for d in quarters}
+    start, total = _day(fy["start"]), 0
+    for _ in range(3):
+        d = by_start.get(start)
+        if d is None:
+            return None
+        total += d["val"]
+        start = _day(d["end"]) + dt.timedelta(days=1)
+    return start, total
+
+
+def fiscal_q4_in(facts_fn, concept, y, q):
+    """cik -> (annual fact, derived fiscal Q4 value or None) for fiscal years whose FOURTH
+    QUARTER has its midpoint in calendar quarter y/q (the same "best-aligned calendar
+    period" rule SEC uses to assign quarterly facts to frames; a year ending early in a
+    quarter, e.g. 2026-11-01, has its Q4 midpoint in the previous calendar quarter).
+    A value is derived only when ALL hold:
+    - three single-quarter frame facts tile the annual period from its start;
+    - the remaining fourth quarter is 80-120 days long (13, 14 or 16 weeks);
+    - the result is positive.
+    Annual frames CY{y} and CY{y-1} are read: such a fiscal year mostly lies in one of them.
+    """
+    lo, hi = _quarter_bounds(y, q)
+    quarters = {}
+    for period in _previous_quarters(y, q, 4):
+        for cik, d in facts_fn(concept, period).items():
+            if d.get("start"):
+                quarters.setdefault(cik, []).append(d)
+    out = {}
+    for period in (f"CY{y}", f"CY{y-1}"):
+        for cik, fy in facts_fn(concept, period).items():
+            if not fy.get("start") or cik in out:
+                continue
+            end = _day(fy["end"])
+            tiled = _tile_q4(fy, quarters.get(cik, []))
+            val = None
+            if tiled:
+                start, total = tiled
+                days = (end - start).days + 1
+                mid = start + dt.timedelta(days=days // 2)
+                if 80 <= days <= 120 and fy["val"] - total > 0:
+                    val = fy["val"] - total
+            else:
+                mid = end - dt.timedelta(days=Q4_HALF_DAYS)
+            if lo <= mid <= hi:
+                out[cik] = (fy, val)
+    return out
+
+
+def derive_fiscal_q4(facts_fn, concept, y, q):
+    """cik -> fiscal fourth quarter that falls in calendar quarter y/q, as reported FY minus Q1-Q3."""
+    return {cik: v for cik, (_, v) in fiscal_q4_in(facts_fn, concept, y, q).items() if v is not None}
+
+
+def add_fiscal_q4(facts_fn, chosen, cur, prev):
+    """Fill cur/prev for companies that only lack a frame because of a fiscal Q4; returns how many."""
+    y, q = int(chosen[2:6]), int(chosen[7])
+    added = 0
+    for con in REV:
+        a, b = frame(con, f"CY{y}Q{q}"), frame(con, f"CY{y-1}Q{q}")
+        da, db = derive_fiscal_q4(facts_fn, con, y, q), derive_fiscal_q4(facts_fn, con, y - 1, q)
+        for cik in sorted(set(da) | set(db)):
+            if cik in cur:
+                continue
+            cv = a[cik] if cik in a else da.get(cik)
+            pv = b[cik] if cik in b else db.get(cik)
+            if cv is None or pv is None:
+                continue
+            cur[cik] = (cv, con + DERIVED)
+            prev[cik] = pv
+            added += 1
+    return added
 
 
 def candidate_quarters(today):
@@ -98,6 +214,7 @@ def candidate_quarters(today):
 
 def main():
     today = dt.datetime.utcnow()
+    _FRAMES.clear()
     chosen = None
     for y, q in candidate_quarters(today):
         p, pp = f"CY{y}Q{q}", f"CY{y-1}Q{q}"
@@ -116,6 +233,8 @@ def main():
             break
     if not chosen:
         raise SystemExit("no sufficiently complete quarter")
+    derived = add_fiscal_q4(frame_facts, chosen, cur, prev)
+    print(f"{chosen}: {derived} companies added from fiscal Q4 = FY minus Q1-Q3")
 
     tick = tickers()
     stamp = today.strftime("%Y-%m-%d %H:%M UTC")
