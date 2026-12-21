@@ -2,13 +2,13 @@ Symbol,Security,Sector,Sub-Industry,Classification
 ADBE,Adobe Inc.,Technology,Software,ICB
 AMD,Advanced Micro Devices,Technology,Semiconductors,ICB
 ABNB,Airbnb,Consumer Discretionary,Diversified Commercial Services,ICB
-ALNY,Alnylam Pharmaceuticals,Health Care,Biotechnology,ICB
 GOOGL,Alphabet Inc. (Class A),Technology,Software,ICB
 GOOG,Alphabet Inc. (Class C),Technology,Software,ICB
 AMZN,Amazon,Consumer Discretionary,Catalog/Specialty Distribution,ICB
 AEP,American Electric Power,Utilities,Electric Utilities,ICB
 AMGN,Amgen,Health Care,Biotechnology,ICB
 ADI,Analog Devices,Technology,Semiconductors,ICB
+ANT,Anthropic,Technology,Software,ICB
 AAPL,Apple Inc.,Technology,Computer Hardware,ICB
 AMAT,Applied Materials,Technology,Semiconductors,ICB
 APP,AppLovin,Technology,Software,ICB
@@ -28,12 +28,10 @@ CCEP,Coca-Cola Europacific Partners,Consumer Staples,Soft Drinks,ICB
 CMCSA,Comcast,Telecommunications,Cable & Other Pay Television Services,ICB
 CEG,Constellation Energy,Utilities,Electric Utilities,ICB
 CPRT,Copart,Consumer Discretionary,Retail,ICB
-CRWV,CoreWeave,Technology,Computer Services,ICB
 COST,Costco,Consumer Discretionary,Department/Specialty Retail Stores,ICB
 CRWD,CrowdStrike,Technology,Software,ICB
 CSX,CSX Corporation,Industrials,Railroads,ICB
 DDOG,Datadog,Technology,Software,ICB
-DXCM,DexCom,Health Care,Medical/Dental Instruments,ICB
 FANG,Diamondback Energy,Energy,Oil & Gas Production,ICB
 DASH,DoorDash,Technology,Software,ICB
 EXC,Exelon,Utilities,Power Generation,ICB
@@ -41,7 +39,9 @@ FAST,Fastenal,Industrials,Construction & Materials,ICB
 FER,Ferrovial,Industrials,"Military, Government, Technical",ICB
 FTNT,Fortinet,Technology,Computer Peripheral Equipment,ICB
 GEHC,GE HealthCare,Health Care,Medical Electronics,ICB
+GM,General Motors,Consumer Discretionary,Automobiles,ICB
 GILD,Gilead Sciences,Health Care,Biotechnology,ICB
+HLT,Hilton Worldwide,Consumer Discretionary,Hotels and Motels,ICB
 HONA,Honeywell Aerospace,Industrials,Aerospace,ICB
 HON,Honeywell Technologies,Industrials,Diversified Industrials,ICB
 IDXX,Idexx Laboratories,Health Care,Biotechnology,ICB
@@ -49,15 +49,16 @@ INTC,Intel,Technology,Semiconductors,ICB
 INTU,Intuit,Technology,Computer Software,ICB
 ISRG,Intuitive Surgical,Health Care,Industrial Specialties,ICB
 KDP,Keurig Dr Pepper,Consumer Staples,Soft Drinks,ICB
+KMB,Kimberly-Clark,Consumer Staples,Personal Products,ICB
 KLAC,KLA Corporation,Technology,Electronic Components,ICB
 LRCX,Lam Research,Technology,Industrial Machinery,ICB
 LIN,Linde plc,Basic Materials,Major Chemicals,ICB
 LITE,Lumentum,Technology,Communication Equipment,ICB
-MAR,Marriott International,Consumer Discretionary,Hotels/Resorts,ICB
+MAR,Marriott International,Consumer Discretionary,Hotels and Motels,ICB
 MRVL,Marvell Technology,Technology,Semiconductors,ICB
+MDLN,Medline Inc.,Health Care,Medical Equipment,ICB
 MELI,Mercado Libre,Consumer Discretionary,Catalog/Specialty Distribution,ICB
 META,Meta Platforms,Technology,Software,ICB
-MCHP,Microchip Technology,Technology,Semiconductors,ICB
 MU,Micron Technology,Technology,Semiconductors,ICB
 MSFT,Microsoft,Technology,Software,ICB
 MSTR,MicroStrategy,Technology,Software,ICB
@@ -70,7 +71,6 @@ NFLX,"Netflix, Inc.",Consumer Discretionary,Consumer Electronics,ICB
 NVDA,Nvidia,Technology,Semiconductors,ICB
 NXPI,NXP Semiconductors,Technology,Semiconductors,ICB
 ORLY,O'Reilly Automotive,Consumer Discretionary,Specialty Retailers,ICB
-ODFL,Old Dominion Freight Line,Industrials,Trucking,ICB
 PCAR,Paccar,Consumer Discretionary,Motor Vehicles,ICB
 PLTR,Palantir Technologies,Technology,Software,ICB
 PANW,Palo Alto Networks,Technology,Computer Peripheral Equipment,ICB
@@ -92,7 +92,7 @@ SNPS,Synopsys,Technology,Software,ICB
 TMUS,T-Mobile US,Telecommunications,Telecommunications Services,ICB
 TTWO,Take-Two Interactive,Consumer Discretionary,Miscellaneous Amusement & Recreation Services,ICB
 TER,Teradyne,Technology,Semiconductors,ICB
-TSLA,"Tesla, Inc.",Consumer Discretionary,Automobiles & Parts,ICB
+TSLA,"Tesla, Inc.",Consumer Discretionary,Automobiles,ICB
 TXN,Texas Instruments,Technology,Semiconductors,ICB
 TRI,Thomson Reuters,Technology,Software,ICB
 VRTX,Vertex Pharmaceuticals,Health Care,Biotechnology,ICB
