@@ -43,4 +43,4 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add data/tw
           git diff --cached --quiet || git commit -m "TW data $(date -u +%F)"
-          git pull --rebase && git push
+          bash scripts/push_with_retry.sh "$GITHUB_REF_NAME"

@@ -46,4 +46,4 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add data/sec_revenue.csv data/us
           git diff --cached --quiet || git commit -m "SEC revenue and US lists update $(date -u +%F)"
-          git pull --rebase && git push
+          bash scripts/push_with_retry.sh "$GITHUB_REF_NAME"

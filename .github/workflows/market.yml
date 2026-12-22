@@ -55,6 +55,5 @@ jobs:
             git config user.name jc-market-data-bot
             git config user.email actions@users.noreply.github.com
             git commit -m "更新官方大盤資料與來源狀態 $(date -u +%F)"
-            git pull --rebase origin "$GITHUB_REF_NAME"
-            git push origin "HEAD:$GITHUB_REF_NAME"
+            bash scripts/push_with_retry.sh "$GITHUB_REF_NAME"
           fi

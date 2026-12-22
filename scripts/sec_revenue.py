@@ -29,6 +29,8 @@ WAIT_OTHER = (5, 15, 45)        # seconds after 5xx or a network error
 
 
 OUT = "data/sec_revenue.csv"
+# A quarter is accepted only with at least this many companies (about 3,500 normally).
+MIN_COMPANIES = 1000
 # Quarterly data: a CY Q3 file stays the latest quarter until Q4/10-K data arrives
 # (Feb-Mar). While SEC blocks the shared GitHub servers, keep the last good file
 # and only fail the run once that file is older than this.
@@ -137,7 +139,7 @@ def _tile_q4(fy, quarters):
     return start, total
 
 
-def fiscal_q4_in(facts_fn, concept, y, q):
+def fiscal_q4_in(facts_fn, concept, y, q, positive=True):
     """cik -> (annual fact, derived fiscal Q4 value or None) for fiscal years whose FOURTH
     QUARTER has its midpoint in calendar quarter y/q (the same "best-aligned calendar
     period" rule SEC uses to assign quarterly facts to frames; a year ending early in a
@@ -145,7 +147,7 @@ def fiscal_q4_in(facts_fn, concept, y, q):
     A value is derived only when ALL hold:
     - three single-quarter frame facts tile the annual period from its start;
     - the remaining fourth quarter is 80-120 days long (13, 14 or 16 weeks);
-    - the result is positive.
+    - the result is positive (positive=False, for net income: a loss is a valid quarter).
     Annual frames CY{y} and CY{y-1} are read: such a fiscal year mostly lies in one of them.
     """
     lo, hi = _quarter_bounds(y, q)
@@ -166,7 +168,7 @@ def fiscal_q4_in(facts_fn, concept, y, q):
                 start, total = tiled
                 days = (end - start).days + 1
                 mid = start + dt.timedelta(days=days // 2)
-                if 80 <= days <= 120 and fy["val"] - total > 0:
+                if 80 <= days <= 120 and (fy["val"] - total > 0 or not positive):
                     val = fy["val"] - total
             else:
                 mid = end - dt.timedelta(days=Q4_HALF_DAYS)
@@ -175,9 +177,9 @@ def fiscal_q4_in(facts_fn, concept, y, q):
     return out
 
 
-def derive_fiscal_q4(facts_fn, concept, y, q):
+def derive_fiscal_q4(facts_fn, concept, y, q, positive=True):
     """cik -> fiscal fourth quarter that falls in calendar quarter y/q, as reported FY minus Q1-Q3."""
-    return {cik: v for cik, (_, v) in fiscal_q4_in(facts_fn, concept, y, q).items() if v is not None}
+    return {cik: v for cik, (_, v) in fiscal_q4_in(facts_fn, concept, y, q, positive).items() if v is not None}
 
 
 def add_fiscal_q4(facts_fn, chosen, cur, prev):
@@ -200,23 +202,35 @@ def add_fiscal_q4(facts_fn, chosen, cur, prev):
     return added
 
 
+def with_fiscal_q4(facts_fn, concept, y, q, positive=True):
+    """cik -> value of quarter y/q: the quarterly frame first, else FY minus Q1-Q3."""
+    return {**derive_fiscal_q4(facts_fn, concept, y, q, positive), **frame(concept, f"CY{y}Q{q}")}
+
+
 def candidate_quarters(today):
+    """The four latest calendar quarters, newest first.
+
+    Q4 is included since 2026-12-22. It is rarely filed as a standalone quarter, so
+    it was skipped and the file would have stayed on Q3 until about mid-May, while
+    the Q4 figures sit in the 10-Ks filed by early March. choose_quarter() fills
+    it from FY minus Q1-Q3 and applies the same completeness rule.
+    """
     y, q = today.year, (today.month - 1) // 3  # previous quarter
     out = []
     for _ in range(4):
         if q <= 0:
             y, q = y - 1, 4
-        if q != 4:  # Q4 is rarely filed as a standalone quarter
-            out.append((y, q))
+        out.append((y, q))
         q -= 1
     return out
 
 
-def main():
-    today = dt.datetime.utcnow()
-    _FRAMES.clear()
-    chosen = None
-    for y, q in candidate_quarters(today):
+def choose_quarter(quarters, min_companies=None):
+    """(quarter, year-ago quarter, cur, prev) for the first complete enough quarter, or None.
+
+    An empty year-ago frame means completeness cannot be judged: skip that quarter.
+    """
+    for y, q in quarters:
         p, pp = f"CY{y}Q{q}", f"CY{y-1}Q{q}"
         cur, prev = {}, {}
         for con in REV:
@@ -225,15 +239,29 @@ def main():
                 if cik not in cur and cik in b:
                     cur[cik] = (v, con)
                     prev[cik] = b[cik]
-        base = len(frame(REV[0], pp)) or 1
+        base = len(frame(REV[0], pp))
+        if q == 4:   # few companies have a Q4 frame, so count both sides with the derived ones
+            add_fiscal_q4(frame_facts, p, cur, prev)
+            # Year-ago companies under ANY revenue concept, like the count above: with the first
+            # concept alone (58% of companies) the 60% rule already passed at about 35% filed.
+            base = len(set().union(*(with_fiscal_q4(frame_facts, con, y - 1, q) for con in REV)))
         print(f"{p}: {len(cur)} companies with current+prior revenue (baseline {base})")
-        if len(cur) >= 0.6 * base:
-            chosen = p
-            ni_cur, ni_prev = frame(NI, p), frame(NI, pp)
-            break
-    if not chosen:
+        if base and len(cur) >= 0.6 * base and len(cur) >= (MIN_COMPANIES if min_companies is None else min_companies):
+            return p, pp, cur, prev
+    return None
+
+
+def main():
+    today = dt.datetime.utcnow()
+    _FRAMES.clear()
+    got = choose_quarter(candidate_quarters(today))
+    if not got:
         raise SystemExit("no sufficiently complete quarter")
-    derived = add_fiscal_q4(frame_facts, chosen, cur, prev)
+    chosen, pp, cur, prev = got
+    y, q = int(chosen[2:6]), int(chosen[7])
+    ni_cur, ni_prev = (with_fiscal_q4(frame_facts, NI, n, q, positive=False) for n in (y, y - 1))
+    add_fiscal_q4(frame_facts, chosen, cur, prev)
+    derived = sum(con.endswith(DERIVED) for _, con in cur.values())
     print(f"{chosen}: {derived} companies added from fiscal Q4 = FY minus Q1-Q3")
 
     tick = tickers()
