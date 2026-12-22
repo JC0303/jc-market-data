@@ -53,13 +53,17 @@ FLOWS = {
     "operating_income": [["OperatingIncomeLoss"], ["ProfitLossFromOperatingActivities"]],
     "interest_expense": [["InterestExpense"], ["InterestExpenseNonoperating"], ["InterestExpenseDebt"],
                          ["FinanceCosts"]],
-    "net_income": [["NetIncomeLoss"], ["ProfitLossAttributableToOwnersOfParent"], ["ProfitLoss"]],
+    "net_income": [["NetIncomeLoss"], ["ProfitLossAttributableToOwnersOfParent"],
+                   ["NetIncomeLossAvailableToCommonStockholdersBasic"], ["ProfitLoss"]],
     "operating_cash_flow": [["NetCashProvidedByUsedInOperatingActivities"],
+                            ["NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"],
                             ["CashFlowsFromUsedInOperatingActivities"]],
     "capex": [["PaymentsToAcquirePropertyPlantAndEquipment"], ["PaymentsToAcquireProductiveAssets"],
               ["PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"]],
     "share_based_comp": [["ShareBasedCompensation"], ["AdjustmentsForSharebasedPayments"]],
 }
+# Lenders (SIC 60xx, 61xx): the customer-contract tags are only their fee income.
+LENDER_FLOWS = {**FLOWS, "revenue": [["Revenues"], ["RevenuesNetOfInterestExpense"], ["Revenue"]]}
 SHARES = {
     "eps_diluted": ["EarningsPerShareDiluted", "DilutedEarningsLossPerShare", "EarningsPerShareBasicAndDiluted",
                     "BasicAndDilutedEarningsLossPerShare"],
@@ -77,7 +81,7 @@ INSTANTS = {
                 "CashAndDueFromBanks", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"),
     "receivables": one("AccountsReceivableNetCurrent", "ReceivablesNetCurrent", "CurrentTradeReceivables",
                        "TradeAndOtherCurrentReceivables"),
-    "inventory": one("InventoryNet", "Inventories"),
+    "inventory": one("InventoryNet", "PublicUtilitiesInventory", "Inventories"),
     "payables": one("AccountsPayableCurrent", "AccountsPayableTradeCurrent",
                     "TradeAndOtherCurrentPayablesToTradeSuppliers", "TradeAndOtherCurrentPayables"),
     "current_assets": one("AssetsCurrent", "CurrentAssets"),
@@ -191,13 +195,13 @@ def reporting_currency(facts):
     return max(n, key=lambda u: (n[u], u != "USD")) if n else None
 
 
-def rows_from(facts):
+def rows_from(facts, sic=""):
     """(currency, period rows). The newest filing wins when a period was restated."""
     cur = reporting_currency(facts)
     if not cur:
         return None, []
-    flows, instants, year_ends = {}, {}, set()
-    for c, unit, start, end, val, _, form, _ in sorted(facts, key=lambda d: (d[7], d[5])):
+    flows, instants, year_ends, revised = {}, {}, set(), {}
+    for c, unit, start, end, val, _, form, filed in sorted(facts, key=lambda d: (d[7], d[5])):
         if unit not in (cur, f"{cur}/shares", "shares"):
             continue
         try:
@@ -205,13 +209,19 @@ def rows_from(facts):
             s = dt.date.fromisoformat(start) if start else None
         except ValueError:
             continue
+        if end > filed:
+            continue        # a period that had not ended when it was filed is a typing error
         if s and c in FLOW_NAMES:
-            flows.setdefault(c, {})[(s, e)] = val
+            old = flows.setdefault(c, {}).get((s, e))
+            if old is not None and abs(val - old) > 0.005 * max(abs(val), abs(old)):
+                revised.setdefault(c, set()).add((s, e))
+            flows[c][(s, e)] = val
             if form in ANNUAL and fc.is_year((s, e)):
                 year_ends.add(e)
         elif not s and c in INSTANT_NAMES:
             instants.setdefault(c, {})[e] = val
-    return cur, fc.period_rows(flows, instants, FLOWS, SHARES, INSTANTS, year_ends=year_ends)
+    return cur, fc.period_rows(flows, instants, LENDER_FLOWS if sic[:2] in ("60", "61") else FLOWS,
+                               SHARES, INSTANTS, year_ends=year_ends, revised=revised)
 
 
 def periodic(sub, today=None):
@@ -276,6 +286,12 @@ def index_members():
     return out
 
 
+def index_gaps(latest):
+    """Index members that cannot be used today, by ticker."""
+    good = {r["ticker"] for r in latest if r["status"] == "OK"}
+    return " ".join(sorted(index_members() - good)) or "none"
+
+
 def build(by_cik, results, today, fetch_direct=direct, members=frozenset(), max_direct=MAX_DIRECT):
     """results: {cik: (facts, sic, filed)} -> (period rows, latest rows, notes)."""
     queue = []
@@ -298,7 +314,7 @@ def build(by_cik, results, today, fetch_direct=direct, members=frozenset(), max_
     periods, latest = [], []
     for cik in sorted(by_cik):
         facts, sic, filed = results.get(cik, ([], "", []))
-        cur, rows = rows_from(facts)
+        cur, rows = rows_from(facts, sic)
         names = sorted(by_cik[cik])
         head = {"ticker": names[0][0], "company_id": cik, "name": names[0][1], "currency": cur or ""}
         periods += [{**head, **r} for r in rows]
@@ -344,7 +360,8 @@ def main():
         "companies_listed": len(by_cik), "companies_with_data": len(ok),
         "up_to_date": sum(r["status"] == "OK" for r in ok.values()),
         "behind": sum(r["status"] == "BEHIND" for r in ok.values()),
-        "no_data": len(by_cik) - len(ok), "newest_period": max(r["period_end"] for r in ok.values()), "note": note})
+        "no_data": len(by_cik) - len(ok), "newest_period": max(r["period_end"] for r in ok.values()),
+        "note": note + "; index members without data: " + index_gaps(latest)})
     print(note)
     return 0
 

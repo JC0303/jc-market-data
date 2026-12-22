@@ -44,7 +44,17 @@ def is_year(k):
     return YEAR_DAYS[0] <= span(k) <= YEAR_DAYS[1]
 
 
-def quarters_of(facts):
+def comparable(a, b, facts, revised):
+    """Two filed figures may be subtracted only when they are on the same basis: not when just
+    one of them was restated later (a business sold, a merger recast), and not when one was
+    filed in the wrong scale (a bank filing 195,382 for 195,382,000)."""
+    if (a in revised) != (b in revised):
+        return False
+    x, y = abs(facts[a]), abs(facts[b])
+    return not (x and y and 500 < max(x, y) / min(x, y) < 2000)
+
+
+def quarters_of(facts, revised=frozenset()):
     """{end: (start, value, derived?)}: filed single quarters, else longer minus shorter
     year-to-date figures that begin on the same day and end one quarter apart."""
     out = {}
@@ -58,7 +68,8 @@ def quarters_of(facts):
         items.sort()
         for (e0, v0), (e1, v1) in zip(items, items[1:]):
             start = e0 + dt.timedelta(days=1)
-            if e1 not in out and is_quarter((start, e1)) and (e1 - s).days < YEAR_DAYS[1]:
+            if (e1 not in out and is_quarter((start, e1)) and (e1 - s).days < YEAR_DAYS[1]
+                    and comparable((s, e0), (s, e1), facts, revised)):
                 out[e1] = (start, v1 - v0, True)
     return out
 
@@ -71,10 +82,10 @@ def years_of(facts):
     return out
 
 
-def ttm_of(facts):
+def ttm_of(facts, revised=frozenset()):
     """{end: (start, value, derived?)} for twelve months ending at `end`: a filed fiscal year, or
     last fiscal year + this year-to-date - last year's year-to-date (all filed), or four
-    consecutive filed quarters."""
+    consecutive filed quarters. When both sums exist and disagree by over 1%, the value is blank."""
     out = years_of(facts)
     years = {k: v for k, v in facts.items() if is_year(k)}
     for (s, e), ytd in facts.items():
@@ -83,14 +94,11 @@ def ttm_of(facts):
         for (ys, ye), full in years.items():
             if ye + dt.timedelta(days=1) != s:
                 continue
-            same = [v for (ps, pe), v in facts.items()
-                    if ps == ys and abs(span((ps, pe)) - span((s, e))) <= 8]
-            if len(same) == 1:
-                out[e] = (pe_start(e), full + ytd - same[0], True)
-    qs = quarters_of(facts)
+            same = [k for k in facts if k[0] == ys and abs(span(k) - span((s, e))) <= 8]
+            if len(same) == 1 and comparable(same[0], (ys, ye), facts, revised):
+                out[e] = (pe_start(e), full + ytd - facts[same[0]], True)
+    qs = quarters_of(facts, revised)
     for e in qs:
-        if e in out:
-            continue
         total, at = 0, e
         for _ in range(4):
             if at not in qs:
@@ -98,7 +106,10 @@ def ttm_of(facts):
             total += qs[at][1]
             first, at = qs[at][0], qs[at][0] - dt.timedelta(days=1)
         else:
-            out[e] = (first, total, True)
+            if e not in out:
+                out[e] = (first, total, True)
+            elif abs(out[e][1] - total) > 0.01 * max(abs(total), abs(out[e][1])):
+                del out[e]
     return out
 
 
@@ -112,14 +123,32 @@ def year_before(series, end):
     return series[min(near, key=lambda e: abs((end - e).days - 365))][1] if near else None
 
 
-def pick(series, groups, end):
-    """First group with a value at `end`; inside a group the largest value wins (a company
-    may tag both its total revenue and the part from customer contracts)."""
+def partial(series, group, c, end):
+    """True when another concept of the group was clearly larger than `c` in a period both were
+    filed for within the last 400 days: `c` is then only a part (fees, customer contracts)."""
+    for other in group:
+        if other != c and other in series:
+            for e, got in series[other].items():
+                if e in series[c] and abs((end - e).days) <= 400 and got[1] > 1.05 * abs(series[c][e][1]):
+                    return True
+    return False
+
+
+def pick(series, groups, end, prefer=None):
+    """(concept, (start, value, derived?)) from the first group with a value at `end`. Inside a
+    group the largest value wins, and a concept known to be only a part is not used. `prefer`
+    keeps one concept across a company's periods where it was filed."""
     for group in groups:
-        have = [(series[c][end][1], c) for c in group if c in series and end in series[c]]
+        have = [c for c in group if c in series and end in series[c]]
+        if prefer in have:
+            return prefer, series[prefer][end]
+        if len(group) > 1:
+            have = [c for c in have if len(have) > 1 or not partial(series, group, c, end)]
         if have:
-            best = max(have, key=lambda x: x[0])[1]
+            best = max(have, key=lambda c: series[c][end][1])
             return best, series[best][end]
+        if len(group) > 1 and any(c in series and end in series[c] for c in group):
+            return None, None       # only a part is known: blank, not a smaller number
     return None, None
 
 
@@ -140,13 +169,16 @@ def instant_value(instants, rule, end):
     return None, False
 
 
-def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9, n_years=4, year_ends=None):
+def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9, n_years=4, year_ends=None,
+                revised=None):
     """Newest-first rows of one company: quarters (Q) then fiscal years (FY)."""
     concepts = {c for groups in flow_map.values() for g in groups for c in g}
-    q_all = {c: quarters_of(flows[c]) for c in concepts if c in flows}
+    revised = revised or {}
+    q_all = {c: quarters_of(flows[c], revised.get(c, frozenset())) for c in concepts if c in flows}
     y_all = {c: years_of(flows[c]) for c in concepts if c in flows}
-    t_all = {c: ttm_of(flows[c]) for c in concepts if c in flows}
+    t_all = {c: ttm_of(flows[c], revised.get(c, frozenset())) for c in concepts if c in flows}
     rows = []
+    prefer = None       # revenue concept of the newest period
     for kind, series, limit in (("Q", q_all, n_quarters), ("FY", y_all, n_years)):
         anchors = [c for f in ("revenue", "net_income", "operating_cash_flow") for g in flow_map[f] for c in g]
         ends = {e for c in anchors for e in series.get(c, {})}
@@ -156,7 +188,7 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
             r = {"period_type": kind, "period_end": end.isoformat()}
             derived, starts = [], []
             for f in FLOW_FIELDS:
-                c, got = pick(series, flow_map.get(f, []), end)
+                c, got = pick(series, flow_map.get(f, []), end, prefer if f == "revenue" else None)
                 if got is None:
                     continue
                 r[f] = got[1]
@@ -165,6 +197,7 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
                     derived.append(f)
                 if f == "revenue":
                     r["revenue_concept"] = c
+                    prefer = prefer or c
             if "revenue" not in r and flow_map.get("revenue_parts"):
                 parts = [pick(series, [g], end)[1] for g in flow_map["revenue_parts"]]
                 if all(parts):
@@ -190,11 +223,15 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
             if end == max(ends):     # only the newest row feeds the summary
                 r["_ttm"], r["_prior"] = {}, {}
                 for f in TTM_FIELDS:
-                    c, got = pick(t_all, flow_map.get(f, []), end)
+                    groups = flow_map.get(f, [])
+                    if f == "revenue":      # same concept as the period above, or blank
+                        groups = [[r.get("revenue_concept")]]
+                    c, got = pick(t_all, groups, end)
                     if got:
                         r["_ttm"][f] = got[1]
                 for f in ("revenue", "net_income"):
-                    c, _ = pick(series, flow_map.get(f, []), end)
+                    c = r.get("revenue_concept") if f == "revenue" else pick(series, flow_map.get(f, []), end)[0]
+                    c = c if c in series else None
                     v = year_before(series[c], end) if c else None
                     if v is not None:
                         r["_prior"][f] = v

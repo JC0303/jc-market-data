@@ -123,3 +123,32 @@ def test_failed_run_keeps_last_ok_date(tmp_path):
     fc.update_status(p, {"market": "US", "result": "FAIL", "checked_utc": "b", "note": "x"})
     r = fc.read_csv(p)[0]
     assert (r["result"], r["checked_utc"], r["last_ok_utc"], r["companies_with_data"]) == ("FAIL", "b", "a", "5")
+
+
+def test_a_sold_business_does_not_create_a_false_quarter():
+    """Full year filed before the sale (100), nine months restated after it (45 -> 30)."""
+    f, revised = ytd(2025, 10, 20, 30, 100), {(D(2025, 1, 1), D(2025, 9, 30))}
+    assert D(2025, 12, 31) in fc.quarters_of(f)                  # the old rule: 100 - 30 = 70
+    assert D(2025, 12, 31) not in fc.quarters_of(f, revised)
+    f.update(ytd(2026, None, None, 40, None))
+    assert D(2026, 9, 30) not in fc.ttm_of(f, revised)
+
+
+def test_figure_filed_in_the_wrong_scale_is_not_subtracted():
+    f = {**ytd(2025, None, None, 144133000, 195382), **ytd(2026, None, None, 151311000, None)}
+    assert D(2026, 9, 30) not in fc.ttm_of(f)
+
+
+def test_two_ttm_routes_that_disagree_give_a_blank():
+    f = {**ytd(2025, None, None, 45, 100), **ytd(2026, None, None, 70, None)}
+    for a, b, v in (((2025, 10, 1), (2025, 12, 31), 20), ((2026, 1, 1), (2026, 3, 31), 20),
+                    ((2026, 4, 1), (2026, 6, 30), 25), ((2026, 7, 1), (2026, 9, 30), 25)):
+        f[(D(*a), D(*b))] = v                                    # 90, but the other route says 125
+    assert D(2026, 9, 30) not in fc.ttm_of(f)
+
+
+def test_fee_income_alone_is_not_shown_as_revenue():
+    f = company()
+    del f["Total"][(D(2026, 1, 1), D(2026, 9, 30))]              # newest total not filed
+    r = rows(f)[0]
+    assert r["period_end"] == "2026-09-30" and "revenue" not in r

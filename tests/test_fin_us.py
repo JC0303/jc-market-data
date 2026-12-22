@@ -101,3 +101,16 @@ def test_bad_download_keeps_the_old_files_and_fails(tmp_path, monkeypatch, reply
     assert us.main() == 1
     assert (out / "us_latest.csv").read_text() == "old"
     assert fc.read_csv(out / "status.csv")[0]["result"] == "FAIL"
+
+
+def test_bank_revenue_is_interest_plus_other_income_never_fees_alone():
+    q = ("2026-01-01", "2026-03-31")
+    facts = [f("RevenueFromContractWithCustomerExcludingAssessedTax", *q, 5), f("InterestIncomeExpenseNet", *q, 80),
+             f("NoninterestIncome", *q, 20), f("NetIncomeLoss", *q, 30)]
+    assert us.rows_from(facts, "6022")[1][0]["revenue"] == 100
+    assert us.rows_from(facts[:2] + facts[3:], "6022")[1][0].get("revenue") is None
+
+
+def test_period_ending_after_its_filing_date_is_ignored():
+    facts = BASE + [f("Revenues", "2026-10-01", "2026-12-31", 1, "A3", filed="2026-11-05")]
+    assert us.rows_from(facts)[1][0]["period_end"] == "2026-03-31"

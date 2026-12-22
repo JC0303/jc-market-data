@@ -19,12 +19,10 @@ if __name__=="__main__":
         import runpy; sys.exit(t.main())
     import fin_us as u
     print(u.SUBS_URL,flush=True); r=u.main()
-    if os.path.exists("/tmp/submissions.zip") or 1:
-        T=os.environ.get("RUNNER_TEMP","/tmp"); s=zipfile.ZipFile(T+"/submissions.zip")
-        for t,c in dict(DUK=1326160,C=831001,PLD=1045609,SYY=2134688).items():
-            j=json.loads(s.read(f"CIK{c:010d}.json")); f=u.periodic(j)[:3]; print(t,j.get("sic"),j.get("formerNames"),f)
-            if f and t in("DUK","PLD"):
-                try:
-                    a=f[0]; x=u.fetch(f"https://www.sec.gov/Archives/edgar/data/{c}/{a[0].replace('-','')}/{a[4][:-4]}_htm.xml"); save("inst_"+t,x)
-                except Exception as e: print(e)
+    T=os.environ.get("RUNNER_TEMP","/tmp"); z=zipfile.ZipFile(T+"/companyfacts.zip"); by=u.universe(u.fetch(u.TICKERS_URL)); cik={t:c for c,v in by.items() for t,_,_ in v}
+    for t in "OGS MTH APA MC AMH CLSK BKNG VTRS BDX CNK AGNC T DOV GEHC LEN SEIC WGO AAMI TRUP AMT CMG DDOG PLTR CRM NOW".split():
+        try:
+            g=json.loads(z.read(f"CIK{cik[t]:010d}.json"))["facts"]["us-gaap"]; hi=max(d["end"] for c in g.values() for l in c["units"].values() for d in l if d["form"] in("10-Q","10-K"))
+            print("@@",t,hi,[(c,l[-1]["val"]) for c,b in g.items() for un,l in b["units"].items() if l[-1]["end"]==hi and un=="USD" and re.search("^Revenue|RevenueNet|NetIncome|^ProfitLoss$|OperatingActivities|^Assets$|DebtC|DebtN|LongTermDebt|Notes|Borrowings|CommercialPaper|^Stockholders|PaymentsToAcquireP",c)])
+        except Exception as e: print(t,repr(e))
     sys.exit(r)
