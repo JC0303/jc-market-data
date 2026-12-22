@@ -275,7 +275,7 @@ def test_list_files_are_approved_public_data_and_nothing_else_under_data_us():
     assert "data/us/notes.csv" not in check_public.ALLOWED_DATA
 
 
-# ---- Nasdaq-100 (2026-12-09, OPEN_ITEMS 29(a), JC agreed 2026-12-08) ----
+# ---- Nasdaq-100 (2026-12-09) ----
 # The US screen only covered the S&P 1500. Large Nasdaq-100 members outside it (foreign
 # filers such as ASML or ARM, and new members such as ANT from 2026-12-21) were never
 # screened. A fourth list fills that gap.

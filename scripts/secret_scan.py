@@ -31,16 +31,30 @@ PATTERNS = [
     ("Amazon LWA refresh token", r"Atzr\|[A-Za-z0-9_\-]{20,}"),
     ("Amazon LWA client secret", r"\bamzn1\.oa2-cs\.v1\.[A-Za-z0-9]{20,}"),
     ("JWT / Supabase key", r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
+    ("GitLab token", r"\bglpat-[A-Za-z0-9_-]{20,}"),
+    ("Hugging Face token", r"\bhf_[A-Za-z0-9]{30,}"),
+    ("npm token", r"\bnpm_[A-Za-z0-9]{36}"),
+    ("Notion token", r"\b(?:ntn_|secret_)[A-Za-z0-9]{40,}"),
+    ("Slack app token", r"\bxapp-[A-Za-z0-9-]{20,}"),
+    ("Slack webhook", r"hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]{20,}"),
+    ("bearer token", r"\b[Bb]earer\s+(?=[A-Za-z0-9._-]*\d)[A-Za-z0-9._-]{24,}"),
     ("Telegram bot token", r"\b\d{8,10}:AA[A-Za-z0-9_-]{30,}"),
 ]
 COMPILED = [(name, re.compile(rx)) for name, rx in PATTERNS]
 
-# key = "long literal value" in code or config.
-ASSIGNMENT = re.compile(
-    r"""(?i)\b(?:api[_-]?key|apikey|secret|client[_-]?secret|access[_-]?token|refresh[_-]?token"""
-    r"""|auth[_-]?token|token|password|passwd)\b["']?\s*[:=]\s*["']([^"'\s]{16,})["']""")
-# Values that are clearly not real secrets.
-HARMLESS = re.compile(r"(?i)fixture|example|placeholder|dummy|sample|changeme|your[_-]|<|\$\{|env\(|xxxx|\*\*\*\*|test")
+# key = "long literal value" in code or config. The name may carry a prefix: a word
+# boundary does not exist after an underscore, so FRED_API_KEY and TIINGO_TOKEN, the
+# two keys this project really has, used to pass (stress test 2026-12-22).
+_KEY_NAME = (r"""(?i)(?<![A-Za-z0-9])(?:api[_-]?key|apikey|secret[_-]?access[_-]?key|secret|client[_-]?secret"""
+             r"""|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|password|passwd)\b["']?\s*[:=]\s*""")
+ASSIGNMENT = re.compile(_KEY_NAME + r"""["']([^"'\s]{16,})["']""")
+# Without quotes (.env style, YAML, ?api_key= in a URL): one unbroken run holding both letters and digits.
+BARE = re.compile(_KEY_NAME + r"""(?=[A-Za-z0-9_+/-]*[0-9])(?=[A-Za-z0-9_+/-]*[A-Za-z])([A-Za-z0-9_+/-]{20,}=*)(?=$|[\s&"',;)<])""")
+# Every name above contains one of these; checking first keeps the 1 GB trial repository quick to scan.
+KEY_WORDS = ("api_key", "api-key", "apikey", "secret", "token", "password", "passwd")
+# Values that are clearly not real secrets. "test" only as a word of its own: a real key can contain the letters.
+HARMLESS = re.compile(r"(?i)fixture|example|placeholder|dummy|sample|changeme|your[_-]|<|\$\{|env\(|xxxx|\*\*\*\*"
+                      r"|(?<![A-Za-z0-9])test(?![A-Za-z0-9])")
 
 SECRET_ENV = ("FRED_API_KEY", "TIINGO_TOKEN", "SEC_UA")
 ENV_FILE = re.compile(r"(^|/)\.env(\.[^/]*)?$")
@@ -65,8 +79,9 @@ def find_secrets(text, known=None):
         for name, rx in COMPILED:
             if rx.search(line):
                 hits.append((no, name))
-        m = ASSIGNMENT.search(line)
-        if m and not HARMLESS.search(m.group(1)):
+        low = line.lower()
+        if any(w in low for w in KEY_WORDS) and any(
+                not HARMLESS.search(m.group(1)) for rx in (ASSIGNMENT, BARE) for m in rx.finditer(line)):
             hits.append((no, "hard-coded secret value"))
         for env_name, value in known:
             if value in line:

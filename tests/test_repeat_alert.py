@@ -48,7 +48,7 @@ def extended(name, last):
     day = dt.date(2026, 11, 23)
     while day <= last:
         if day.weekday() < 5 and day != dt.date(2026, 11, 26):
-            lines.append(f"{day},1.00".encode())
+            lines.append(f"{day},".encode() + lines[-1].rsplit(b",", 1)[1].strip())  # 沿用最後一個真實數值
         day += dt.timedelta(days=1)
     return b"\n".join(lines) + b"\n"
 

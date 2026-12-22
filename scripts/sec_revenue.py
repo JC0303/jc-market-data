@@ -239,11 +239,11 @@ def choose_quarter(quarters, min_companies=None):
                 if cik not in cur and cik in b:
                     cur[cik] = (v, con)
                     prev[cik] = b[cik]
-        base = len(frame(REV[0], pp))
+        # Year-ago companies under ANY revenue concept, like the count above: with the first
+        # concept alone (55-58% of companies) the 60% rule already passed at about 35% filed.
+        base = len(set().union(*(frame(con, pp) for con in REV)))
         if q == 4:   # few companies have a Q4 frame, so count both sides with the derived ones
             add_fiscal_q4(frame_facts, p, cur, prev)
-            # Year-ago companies under ANY revenue concept, like the count above: with the first
-            # concept alone (58% of companies) the 60% rule already passed at about 35% filed.
             base = len(set().union(*(with_fiscal_q4(frame_facts, con, y - 1, q) for con in REV)))
         print(f"{p}: {len(cur)} companies with current+prior revenue (baseline {base})")
         if base and len(cur) >= 0.6 * base and len(cur) >= (MIN_COMPANIES if min_companies is None else min_companies):
@@ -277,6 +277,14 @@ def main():
         rows.append([t, cik, e["title"], chosen, v, pv, yoy, con,
                      ni_cur.get(cik, ""), ni_prev.get(cik, ""), stamp])
     rows.sort()
+    # Stress test 2026-12-22: with a 20-line ticker list the file went from 4,655 companies to 20
+    # and the job stayed green. A new quarter starts at 60% of filers, so half is never normal.
+    before = _previous()
+    if len(rows) < len(before) / 2:
+        raise SystemExit(f"only {len(rows)} companies, the file on disk has {len(before)}: kept the old file")
+    blank = sum(r[8] == "" for r in rows)
+    if blank > len(rows) / 2 and sum(r["net_income"] == "" for r in before) < len(before) / 2:
+        raise SystemExit(f"net income missing for {blank} of {len(rows)} companies: kept the old file")
     os.makedirs("data", exist_ok=True)
     with open(OUT, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)

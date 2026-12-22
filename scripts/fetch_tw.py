@@ -28,10 +28,20 @@ import time
 
 import requests
 
+if not __package__:      # run as a script, or imported by one
+    from tw_content import content_problem
+else:
+    from scripts.tw_content import content_problem
+
 TPE = dt.timezone(dt.timedelta(hours=8))
 OUT = pathlib.Path("data/tw")
 OUT.mkdir(parents=True, exist_ok=True)
 HDR = {"User-Agent": "Mozilla/5.0 (jc-market-data research; github.com/JC0303/jc-market-data)"}
+
+
+def previous_file(name):
+    path = OUT / f"{name}.csv"
+    return path.read_bytes() if name in DAILY and path.exists() else None
 
 
 def tpex_close_urls():
@@ -58,6 +68,9 @@ MIN_BYTES = 20_000  # every real file is far larger; small replies are error pag
 # Daily sources must carry the latest trading day. The two MOPS files are monthly revenue.
 DAILY = ("bwibbu_all", "stock_day_all", "tpex_pe", "tpex_close")
 MONTHLY = ("mops_rev_L", "mops_rev_O")
+# The longest closure is Lunar New Year, 12 days between sessions in 2026. Anything longer
+# is a feed that stopped, not a holiday (stress test 2026-12-22).
+MAX_HOLIDAY_GAP_DAYS = 14
 
 
 def fetch(urls):
@@ -193,18 +206,21 @@ def main():
     for name, urls in SOURCES.items():
         body, used, err = fetch(urls)
         expected = exp_day if name in DAILY else exp_month
-        if body is None:
+        d, raw = parse_data_date(name, body) if body is not None else (None, "")
+        if d is not None:
+            # A dated reply can still be cut off or mixed (stress test 2026-12-22).
+            err = content_problem(name, body, d, now_tpe.date(), previous_file(name))
+        if body is None or err:
             failed.append(name)
             kept = (OUT / f"{name}.csv").exists()
             rows.append({
                 "source": name, "result": "FAIL", "checked_utc": stamp, "bytes": "",
-                "url": "", "error": err.replace(",", ";"), "data_date": "",
+                "url": used or "", "error": err.replace(",", ";"), "data_date": "",
                 "expected": expected.isoformat(), "fresh": "no", "stale_kept": "yes" if kept else "no",
             })
             print(f"{name},FAIL,{err}", flush=True)
             continue
 
-        d, raw = parse_data_date(name, body)
         # A reply whose date cannot be read may be an error page: it must not replace
         # a good file (review 2026-12-22). The verdict is DATE_UNKNOWN either way.
         keep_old = d is None and (OUT / f"{name}.csv").exists()
@@ -232,7 +248,7 @@ def main():
     holiday_suspect = (
         len(daily_dates) == len(DAILY)
         and len(set(daily_dates.values())) == 1
-        and next(iter(daily_dates.values())) < exp_day
+        and 0 < (exp_day - next(iter(daily_dates.values()))).days <= MAX_HOLIDAY_GAP_DAYS
     )
     stale_daily = [s for s in stale if s in DAILY]
     if holiday_suspect:

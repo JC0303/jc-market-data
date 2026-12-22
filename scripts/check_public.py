@@ -28,7 +28,31 @@ ALLOWED_DATA = {
 # Words that only appear in personal records, never in official market files.
 PERSONAL = re.compile(r'avg_cost|positions\.csv|SinoPac|永豐|帳戶|持股|成本均價|approved_for_execution'
                       r'|monthly_dca|OPEN_ITEMS|Claude invest', re.I)
-TEXT = {'.py', '.md', '.yml', '.yaml', '.json', '.txt', '.toml', '.cfg'}
+# Stress test 2026-12-22: a table in results/, docs/ or the root, a line appended to an official
+# file, an .html or a file without extension all passed. Every file is now read, and a data
+# file outside data/ that is not plain code or text must be one of these.
+PLAIN = {'.py', '.md', '.yml', '.yaml', '.txt', '.sh', '.html', ''}
+ALLOWED_TABLES = {'results/market_gap_weekly.csv'}
+FIXTURES = 'tests/fixtures/market/'
+# These two must spell the words out to check for them.
+WORD_LISTS = {'scripts/check_public.py', 'tests/test_public_only.py'}
+HEADERS = {
+    'data/sec_revenue.csv': 'ticker,cik,name,quarter,revenue,revenue_prior_year,revenue_yoy_pct,'
+                            'revenue_concept,net_income,net_income_prior_year,updated',
+    'data/us/ndx.csv': 'Symbol,Security,Sector,Sub-Industry,Classification',
+    **{f'data/us/{n}.csv': 'Symbol,Security,GICS Sector,GICS Sub-Industry,Headquarters Location'
+       for n in ('sp400', 'sp500', 'sp600')},
+    'data/us/status.csv': 'list,result,count,last_ok_utc,checked_utc,error',
+    'data/tw/status.csv': 'source,result,checked_utc,bytes,url,error,data_date,expected,fresh,stale_kept',
+    'data/tw/freshness.csv': 'checked_utc,checked_taipei,verdict,note,expected_trading_day,expected_revenue_month',
+    'data/market/status.csv': 'source,result,data_date,observed_date,expected_date,fresh,stale_kept,source_url,'
+                              'fetched_utc,error,history_start,history_rows,missing_tw_sessions,pending_dates,'
+                              'backfill_result,backfill_attempted,backfill_added,backfill_error',
+    'data/market/freshness.csv': 'checked_utc,verdict,note',
+    'results/market_gap_weekly.csv': 'week_start,source,source_result,observed_date,checked_utc,'
+                                     'missing_tw_sessions,change_from_last,backfill_result,'
+                                     'backfill_attempted,backfill_added,stalled_runs,alert,note',
+}
 
 
 def check_series(path):
@@ -70,6 +94,31 @@ def check_series(path):
 
 
 
+def check_table(path, header):
+    """An approved table keeps its own columns, in every row."""
+    with path.open(encoding="utf-8", newline="") as f:
+        rows = [r for r in csv.reader(f) if r]
+    if not rows or ",".join(rows[0]) != header:
+        raise ValueError("unexpected CSV columns")
+    if any(len(r) != len(rows[0]) for r in rows):
+        raise ValueError("a row does not match the columns")
+
+
+def official_problem(path):
+    """The six exchange files name companies such as 永豐金, so their layout is checked, not their words."""
+    if __name__ == "__main__":
+        from tw_content import SHAPE, content_problem
+    else:
+        from scripts.tw_content import SHAPE, content_problem
+    return content_problem(path.stem, path.read_bytes()) if path.stem in SHAPE else None
+
+
+def readable(path):
+    """Text in either encoding used here, so a Big5 note cannot hide a word."""
+    raw = path.read_bytes()
+    return raw.decode('utf-8', errors='replace') + '\n' + raw.decode('cp950', errors='replace')
+
+
 def _secret_scan():
     if __name__ == "__main__":
         import secret_scan
@@ -100,9 +149,21 @@ def problems():
                 check_series(path)
             except (ValueError, TypeError, KeyError, csv.Error, InvalidOperation) as exc:
                 found.append(f'{rel}: {exc}')
-        if (path.suffix in TEXT or rel.startswith('data/market/')) and rel != 'scripts/check_public.py' and not rel.startswith('tests/'):
-            text = path.read_text(encoding='utf-8', errors='replace')
-            hit = PERSONAL.search(text)
+        if ((path.suffix.lower() not in PLAIN or b"\0" in path.read_bytes()) and not rel.startswith(('data/', FIXTURES))
+                and rel not in ALLOWED_TABLES and path.name != '.gitignore'):
+            found.append(f'{rel}: not an approved public data file')
+        if rel in HEADERS:
+            try:
+                check_table(path, HEADERS[rel])
+            except (ValueError, csv.Error) as exc:
+                found.append(f'{rel}: {exc}')
+        official = rel.startswith('data/tw/') and rel in ALLOWED_DATA and path.stem not in ('status', 'freshness')
+        if official:
+            problem = official_problem(path)
+            if problem:
+                found.append(f'{rel}: {problem}')
+        elif rel not in WORD_LISTS:
+            hit = PERSONAL.search(rel) or PERSONAL.search(readable(path))
             if hit:
                 found.append(f'{rel}: contains "{hit.group(0)}", which belongs in the private repo')
     return found

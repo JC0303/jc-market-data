@@ -346,7 +346,35 @@ def write_csv(path, fields, rows):
     os.replace(tmp, path)
 
 
+# 收盤價與匯率：和前一個觀測相比超過這個倍數就不是行情。美股 1987/10/19 單日 −20%，台股有 10% 漲跌幅。
+MAX_STEP = {"tw_index": 1.25, "otc_index": 1.25, "SP500": 1.35, "DEXTAUS": 1.15,
+            "tw_margin": 3, "otc_margin": 3}    # 融資餘額三年內單日最大變動 1.27 倍
+STEP_COLUMN = {"tw_index": "close", "otc_index": "close",
+               "tw_margin": "financing_units", "otc_margin": "financing_units"}
+# 利率與波動率可以跳得很快，只擋不可能的數字（VIX 收盤歷史最高 82.69）。
+BOUNDS = {"VIXCLS": (5, 150), "DGS10": (-2, 25), "DFF": (-1, 25)}
+
+
+def check_values(name, rows, new):
+    """新觀測的數字要說得過去才可以存（2026-12-22 壓力測試：整批放大 10 或 100 倍仍顯示 OK）。"""
+    column = STEP_COLUMN.get(name, "value")
+    if name in BOUNDS:
+        low, high = BOUNDS[name]
+        for day in new:
+            if not low <= float(new[day][column]) <= high:
+                raise ValueError(f"數值不合理 {day}: {new[day][column]}")
+    if name in MAX_STEP:
+        for day in new:
+            if float(new[day][column]) <= 0:
+                raise ValueError(f"數值不合理 {day}: {new[day][column]}")
+            before = max((d for d in (*rows, *new) if d < day and (day - d).days <= 15), default=None)
+            for other in (rows.get(day), new.get(before) or rows.get(before)):
+                if other and not 1 / MAX_STEP[name] < float(new[day][column]) / float(other[column]) < MAX_STEP[name]:
+                    raise ValueError(f"數值不合理 {day}: {new[day][column]}，前一筆 {other[column]}")
+
+
 def save_series(out, name, rows, new):
+    check_values(name, rows, new)
     rows.update(new)
     write_csv(out / f"{name}.csv", ("date", *COLUMNS[name], "source_url", "fetched_utc"),
               (rows[d] for d in sorted(rows)))
