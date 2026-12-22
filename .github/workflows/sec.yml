@@ -54,7 +54,7 @@ jobs:
     needs: fetch
     if: "!cancelled()"
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 140
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,6 +68,7 @@ jobs:
         run: python scripts/fin_tw.py
       - name: US statements (SEC)
         if: "!cancelled()"
+        timeout-minutes: 45
         env:
           SEC_UA: ${{ secrets.SEC_UA }}
         run: python scripts/fin_us.py
@@ -75,6 +76,7 @@ jobs:
         if: "!cancelled()"
         shell: bash
         run: |
+          rm -f data/fin/*.tmp     # left by a step that was cut off
           python scripts/check_public.py || exit 1
           git config user.name "jc-market-data-bot"
           git config user.email "actions@users.noreply.github.com"

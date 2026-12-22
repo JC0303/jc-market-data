@@ -165,7 +165,9 @@ def test_year_that_disagrees_with_its_quarters_is_flagged():
     for a, b, v in (((2025, 1, 1), (2025, 3, 31), 8), ((2025, 4, 1), (2025, 6, 30), 9),
                     ((2025, 7, 1), (2025, 9, 30), 9), ((2025, 10, 1), (2025, 12, 31), 9)):
         f["Total"][(D(*a), D(*b))] = v                           # 35 against a filed year of 100
-    assert "revenue_basis_conflict" in fc.latest_row(rows(f), "2026-09-30")["missing"]
+    r = fc.latest_row(rows(f), "2026-09-30")
+    assert "revenue_basis_conflict" in r["missing"]
+    assert "revenue_ttm" not in r and "revenue_ttm" in r["missing"]     # Honeywell: would mix two bases
 
 
 def test_year_end_quarter_uses_the_filed_full_year_share_count():

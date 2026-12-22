@@ -29,8 +29,11 @@ LATEST_COLUMNS = ["ticker", "company_id", "name", "market", "currency", "basis",
                   "net_income_prior_year", *[f"{f}_ttm" for f in TTM_FIELDS], "free_cash_flow_ttm",
                   *INSTANT_FIELDS, "diluted_shares", "missing"]
 # What the holding and buy checks need; a blank one is named in the `missing` column.
-REQUIRED = ["revenue", "net_income", "operating_cash_flow_ttm", "total_assets", "equity"]
+REQUIRED = ["revenue", "revenue_ttm", "net_income", "net_income_ttm", "operating_cash_flow_ttm", "total_assets",
+            "equity"]
 REQUIRED_NONFINANCIAL = ["capex_ttm", "inventory", "debt_current", "debt_noncurrent"]
+# The company itself has published nothing newer for this long: its last numbers are not current.
+LATE_DAYS = {"Q": 200, "FY": 550}
 
 
 def span(k):
@@ -53,6 +56,29 @@ def comparable(a, b, facts, revised):
         return False
     x, y = abs(facts[a]), abs(facts[b])
     return not (x and y and 500 < max(x, y) / min(x, y) < 2000)
+
+
+def drop_mislabelled(facts):
+    """Filers sometimes attach a value to the wrong period or scale. Left out: a quarter equal to the
+    full year that ends the same day, and a year 500 times off from its own four quarters."""
+    out = dict(facts)
+    for (s, e), v in facts.items():
+        if is_year((s, e)):
+            inside = [k for k in facts if is_quarter(k) and k[0] >= s and k[1] <= e]
+            for k in inside:
+                if k[1] == e and v and facts[k] == v and any(facts[o] for o in inside if o != k):
+                    out.pop(k, None)
+            total = sum(abs(facts[k]) for k in inside)
+            if v and total and (total > 500 * abs(v) or (len(inside) >= 3 and abs(v) > 500 * total)):
+                out.pop((s, e), None)
+    return out
+
+
+def share_count_plausible(shares, eps, income):
+    """Earnings per share times shares must be within a factor of 100 of the profit (wrong-scale filings)."""
+    if not (shares and eps and income):
+        return True
+    return 0.01 < abs(eps * shares / income) < 100
 
 
 def quarters_of(facts, revised=frozenset()):
@@ -135,6 +161,18 @@ def partial(series, group, c, end):
     return False
 
 
+def usable_groups(groups, flows, end):
+    """The first group the company filed anything for at `end`, and nothing after it. When profit for
+    owners was filed but could not be worked out for this period, the answer is a blank, not the
+    next concept on the list, which means something else (profit including minority interests)."""
+    out = []
+    for g in groups:
+        out.append(g)
+        if any(k[1] == end for c in g for k in flows.get(c, {})):
+            break
+    return out
+
+
 def pick(series, groups, end, prefer=None):
     """(concept, (start, value, derived?)) from the first group with a value at `end`. Inside a
     group the largest value wins, and a concept known to be only a part is not used. `prefer`
@@ -175,6 +213,8 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
                 revised=None):
     """Newest-first rows of one company: quarters (Q) then fiscal years (FY)."""
     concepts = {c for groups in flow_map.values() for g in groups for c in g}
+    filed = flows
+    flows = {c: drop_mislabelled(v) if c in concepts else v for c, v in flows.items()}
     revised = revised or {}
     q_all = {c: quarters_of(flows[c], revised.get(c, frozenset())) for c in concepts if c in flows}
     y_all = {c: years_of(flows[c]) for c in concepts if c in flows}
@@ -190,9 +230,12 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
             r = {"period_type": kind, "period_end": end.isoformat()}
             derived, starts = [], []
             for f in FLOW_FIELDS:
-                c, got = pick(series, flow_map.get(f, []), end, prefer if f == "revenue" else None)
-                if got is None:
-                    continue
+                groups = flow_map.get(f, [])
+                if f != "revenue":
+                    groups = usable_groups(groups, filed, end)
+                c, got = pick(series, groups, end, prefer if f == "revenue" else None)
+                if got is None or (f == "revenue" and got[1] == 0 and flow_map.get("revenue_parts")):
+                    continue        # a lender filing zero for the total means the total is elsewhere
                 r[f] = got[1]
                 starts.append(got[0])
                 if got[2]:
@@ -215,6 +258,8 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
                     if v is not None:
                         r[f] = v
                         break
+            if not share_count_plausible(r.get("diluted_shares"), r.get("eps_diluted"), r.get("net_income")):
+                del r["diluted_shares"]
             for f in INSTANT_FIELDS:
                 v, summed = instant_value(instants, instant_map.get(f, []), end)
                 if v is not None:
@@ -228,11 +273,14 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
                     groups = flow_map.get(f, [])
                     if f == "revenue":      # same concept as the period above, or blank
                         groups = [[r.get("revenue_concept")]]
+                    else:
+                        groups = usable_groups(groups, filed, end)
                     c, got = pick(t_all, groups, end)
                     if got:
                         r["_ttm"][f] = got[1]
                 for f in ("revenue", "net_income"):
-                    c = r.get("revenue_concept") if f == "revenue" else pick(series, flow_map.get(f, []), end)[0]
+                    c = r.get("revenue_concept") if f == "revenue" else \
+                        pick(series, usable_groups(flow_map.get(f, []), filed, end), end)[0]
                     c = c if c in series else None
                     v = year_before(series[c], end) if c else None
                     if v is not None:
@@ -261,8 +309,9 @@ def basis_conflict(qs, ys):
     return False
 
 
-def latest_row(rows, filed_period_end=None, financial=False):
-    """One summary row. Uses quarters when they are the newest thing filed, else the fiscal year."""
+def latest_row(rows, filed_period_end=None, exempt=(), today=None):
+    """One summary row. Uses quarters when they are the newest thing filed, else the fiscal year.
+    `exempt`: fields this kind of company does not report, so a blank is not a gap."""
     qs = [r for r in rows if r["period_type"] == "Q"]
     ys = [r for r in rows if r["period_type"] == "FY"]
     if not qs and not ys:
@@ -281,21 +330,26 @@ def latest_row(rows, filed_period_end=None, financial=False):
         out[f"{f}_prior_year"] = v
     if "revenue" in out and out.get("revenue_prior_year", 0) > 0:
         out["revenue_yoy_pct"] = round((out["revenue"] / out["revenue_prior_year"] - 1) * 100, 2)
+    conflict = basis_conflict(qs, ys)
     for f, v in cur["_ttm"].items():
+        if conflict and use_q and f in ("revenue", "operating_income"):
+            continue        # the twelve months would add quarters with and without a sold business
         out[f"{f}_ttm"] = v
     if "operating_cash_flow_ttm" in out and "capex_ttm" in out:
         out["free_cash_flow_ttm"] = out["operating_cash_flow_ttm"] - out["capex_ttm"]
-    need = REQUIRED + ([] if financial else REQUIRED_NONFINANCIAL)
+    need = [f for f in REQUIRED + REQUIRED_NONFINANCIAL if f not in exempt]
     if "long_term_debt_total" in out:       # filed as one figure, current part included
         need = [f for f in need if f != "debt_noncurrent"]
     gaps = [f for f in need if f not in out]
-    if basis_conflict(qs, ys):
+    if conflict:
         gaps.append("revenue_basis_conflict")
     out["missing"] = "/".join(gaps)
     if filed_period_end:
         out["filed_period_end"] = filed_period_end
         behind = (_d(filed_period_end) - _d(cur["period_end"])).days
         out["status"] = "BEHIND" if behind > 10 else "OK"
+        if out["status"] == "OK" and today and (today - _d(cur["period_end"])).days > LATE_DAYS[out["basis"]]:
+            out["status"] = "LATE"
     else:
         out["status"] = "UNKNOWN"
     return out
@@ -329,6 +383,12 @@ def read_csv(path):
 
 STATUS_COLUMNS = ["market", "result", "checked_utc", "last_ok_utc", "companies_listed", "companies_with_data",
                   "up_to_date", "behind", "no_data", "newest_period", "note"]
+
+
+def start_status(path, market, stamp):
+    """Written before any work. A run that is killed or crashes leaves this line, never an old OK."""
+    update_status(path, {"market": market, "result": "FAIL", "checked_utc": stamp,
+                         "note": "old files kept: the run started and did not finish"})
 
 
 def update_status(path, row):

@@ -1,6 +1,9 @@
 import datetime as dt
 import pathlib
 import sys
+import zipfile
+
+import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
 import fin_common as fc  # noqa: E402
@@ -99,3 +102,32 @@ def test_banks_holdings_and_insurers_have_revenue():
         tw.merge(s, [("2801", "basi", *tw.parse(html))])
         _, latest = tw.build(s, {"2801": ("x", "上市")}, dt.date(2026, 12, 22))
         assert latest[0]["revenue"] == 9000, tag
+
+
+@pytest.mark.parametrize("broken", ["crash", "killed", "newest archive half empty"])
+def test_no_failure_leaves_an_old_ok(tmp_path, monkeypatch, broken):
+    codes = [str(n) for n in range(1000, 1040)]
+    fc.update_status(tmp_path / "status.csv", {"market": "TW", "result": "OK", "checked_utc": "x", "last_ok_utc": "last week"})
+    monkeypatch.setattr(tw, "OUT", tmp_path)
+    monkeypatch.setattr(tw, "MIN_COMPANIES", 10)
+    monkeypatch.setattr(tw, "listed", lambda: {c: ("x", "上市") for c in codes})
+    monkeypatch.setattr(tw, "early_quarter", lambda d: None)
+    monkeypatch.setattr(tw, "due_quarters", lambda d, n: [(2026, 3), (2025, 3)][:n])
+
+    def download(y, q, folder, *a):
+        if broken == "crash":
+            raise TypeError("x")
+        if broken == "killed":
+            raise KeyboardInterrupt
+        path = tmp_path / f"{y}.zip"
+        with zipfile.ZipFile(path, "w") as z:
+            for c in codes[::2] if y == 2026 else codes:
+                z.writestr(f"tifrs-fr1-m1-ci-cr-{c}-{y}Q{q}.html", report(y, "10"))
+        return path
+    monkeypatch.setattr(tw, "download", download)
+    try:
+        assert tw.main() == 1
+    except KeyboardInterrupt:
+        pass
+    row = fc.read_csv(tmp_path / "status.csv")[0]
+    assert (row["result"], row["last_ok_utc"]) == ("FAIL", "last week") and not (tmp_path / "tw_latest.csv").exists()

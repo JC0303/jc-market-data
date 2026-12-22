@@ -31,6 +31,8 @@ PARALLEL_DOWNLOADS = 3
 MIN_ZIP_BYTES = 20_000_000
 MIN_COMPANIES = 1700
 MAX_SHRINK = 0.95
+MIN_CURRENT = 0.9           # share of companies that must have the newest due quarter
+MAX_SECONDS = 1500          # one archive; a server that drips bytes is cut off
 # Last day by which every company, financial holdings included, must have filed (month, day, year offset).
 DEADLINES = {1: (5, 31, 0), 2: (8, 31, 0), 3: (11, 30, 0), 4: (3, 31, 1)}
 NAME = re.compile(r"-(ci|basi|bd|fh|ins|mim)-(cr|ir|er)-(\w{4,6})-(\d{4})Q([1-4])\.html?$", re.I)
@@ -49,6 +51,9 @@ FLOWS = {
     "share_based_comp": [["AdjustmentsForSharebasedPayments"]],
 }
 SHARES = {"eps_diluted": ["DilutedEarningsLossPerShare"], "diluted_shares": []}
+
+
+FINANCIAL_EXEMPT = ("inventory", "capex_ttm", "debt_current", "debt_noncurrent")
 
 
 def one(*names):
@@ -154,11 +159,14 @@ def download(y, q, folder, min_bytes=MIN_ZIP_BYTES, tries=4):
     last = ""
     for n in range(tries):
         try:
+            stop = time.monotonic() + MAX_SECONDS
             with requests.get(URL.format(y=y, q=q), headers=HDR, timeout=60, stream=True) as r:
                 r.raise_for_status()
                 with path.open("wb") as f:
                     for chunk in r.iter_content(1 << 20):
                         f.write(chunk)
+                        if time.monotonic() > stop:
+                            raise requests.Timeout
             if path.stat().st_size >= min_bytes and zipfile.is_zipfile(path):
                 return path
             last = f"only {path.stat().st_size} bytes"
@@ -227,7 +235,8 @@ def build(store, universe, today):
         due = expected
         if market == "興櫃" and expected.month in (3, 9):
             due = quarter_end(expected.year, 2) if expected.month == 9 else quarter_end(expected.year - 1, 4)
-        row = fc.latest_row(rows, due.isoformat(), financial=bool(c) and c["cat"] != "ci")
+        row = fc.latest_row(rows, due.isoformat(), 
+                            exempt=() if c and c["cat"] in ("ci", "mim") else FINANCIAL_EXEMPT, today=today)
         if row is None:
             row = {"status": "NO_DATA", "filed_period_end": due.isoformat(), "missing": "no report in the archives"}
         latest.append({**head, **row})
@@ -239,6 +248,8 @@ def main():
     stamp = now.strftime("%Y-%m-%d %H:%M UTC")
     today = (now + dt.timedelta(hours=8)).date()
     tmp = os.environ.get("RUNNER_TEMP", "/tmp")
+    early_note = ""
+    fc.start_status(OUT / "status.csv", "TW", stamp)
     try:
         universe = listed()
         if len(universe) < MIN_COMPANIES:
@@ -255,6 +266,7 @@ def main():
                     if (y, q) != early:
                         pool.shutdown(wait=False, cancel_futures=True)
                         raise
+                    early_note = f"; early reports for {y}Q{q} could not be fetched"
                     print(f"early archive not there yet: {e}", flush=True)
                     continue
                 members = sorted(choose(zipfile.ZipFile(path).namelist()).items())
@@ -268,19 +280,22 @@ def main():
         before = [r for r in fc.read_csv(OUT / "tw_latest.csv") if r["market"] != "興櫃" and r["status"] != "NO_DATA"]
         if len(ok) < max(MIN_COMPANIES, MAX_SHRINK * len(before)):
             raise SourceError(f"only {len(ok)} companies with data (previous {len(before)})")
-    except (SourceError, zipfile.BadZipFile, KeyError, ValueError) as e:
+        current = sum(r["status"] == "OK" for r in ok)
+        if current < MIN_CURRENT * len(ok):
+            raise SourceError(f"only {current} of {len(ok)} companies have the newest due quarter")
+        fc.write_csv(OUT / "tw_periods.csv", fc.PERIOD_COLUMNS, periods)
+        fc.write_csv(OUT / "tw_latest.csv", fc.LATEST_COLUMNS, latest)
+    except Exception as e:      # whatever went wrong, the status file must say so
         fc.update_status(OUT / "status.csv", {"market": "TW", "result": "FAIL", "checked_utc": stamp,
                                               "note": f"old files kept: {type(e).__name__}: {str(e)[:150]}"})
         print(f"::error::TW financials failed: {e}")
         return 1
-    fc.write_csv(OUT / "tw_periods.csv", fc.PERIOD_COLUMNS, periods)
-    fc.write_csv(OUT / "tw_latest.csv", fc.LATEST_COLUMNS, latest)
     fc.update_status(OUT / "status.csv", {
         "market": "TW", "result": "OK", "checked_utc": stamp, "last_ok_utc": stamp,
         "companies_listed": len(main_market), "companies_with_data": len(ok),
         "up_to_date": sum(r["status"] == "OK" for r in ok), "behind": sum(r["status"] == "BEHIND" for r in ok),
         "no_data": len(main_market) - len(ok), "newest_period": max(r["period_end"] for r in ok),
-        "note": f"listed and OTC only in these counts; plus {len(latest) - len(main_market)} emerging-market companies"})
+        "note": f"listed and OTC only in these counts; plus {len(latest) - len(main_market)} emerging-market companies{early_note}"})
     return 0
 
 

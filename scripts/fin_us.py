@@ -12,6 +12,7 @@ Env SEC_UA = "Name email" (SEC fair-access policy).
 import concurrent.futures as cf
 import datetime as dt
 import gzip
+import http.client
 import json
 import os
 import pathlib
@@ -35,10 +36,16 @@ TICKERS_URL = "https://www.sec.gov/files/company_tickers_exchange.json"
 EXCHANGES = {"Nasdaq", "NYSE", "CBOE", "TXSE"}      # OTC is left out and said so in the README
 ANNUAL = {"10-K", "10-K/A", "10-KT", "20-F", "20-F/A", "40-F", "40-F/A"}
 PERIODIC = ANNUAL | {"10-Q", "10-Q/A", "10-QT"}
+# Forms whose numbers are financial statements. Proxy statements (DEF 14A) reuse the net income tag
+# for their pay table, often in thousands or millions, and must never replace the audited figure.
+FACT_FORMS = PERIODIC | {"10-KT/A", "10-QT/A", "6-K", "6-K/A", "8-K", "8-K/A"}
 SINCE_DAYS = 1900           # facts older than about five years are not needed
 MIN_BYTES = 200_000_000     # both archives are far larger; a small reply is an error page
 MIN_COMPANIES = 4000        # refuse to replace the file with a shrunken universe
 MAX_SHRINK = 0.9
+MIN_CURRENT = 0.9           # share of companies that must be up to date for the run to count as OK
+MAX_FILING_AGE = 10         # days since the newest filing in submissions.zip; older means a frozen archive
+MAX_SECONDS = 1200          # one download; a server that drips bytes is cut off
 MAX_DIRECT = 1500           # filings read one by one per run
 DIRECT_LOOKBACK = 460       # days: enough for last year's 10-K plus this year's quarters
 
@@ -101,6 +108,7 @@ INSTANTS = {
     "long_term_debt_total": one("LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"),
 }
 FLOW_NAMES = {c for g in FLOWS.values() for x in g for c in x} | {c for x in SHARES.values() for c in x}
+SHARE_NAMES = {c for x in SHARES.values() for c in x}
 INSTANT_NAMES = {c for alts in INSTANTS.values() for parts in alts for names, _ in parts for c in names}
 MONEY = FLOW_NAMES | INSTANT_NAMES
 
@@ -114,20 +122,29 @@ def fetch(url, dest=None, tries=4):
     for n in range(tries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip"})
+            stop = time.monotonic() + (MAX_SECONDS if dest else 120)
             with urllib.request.urlopen(req, timeout=60) as r:
                 if dest is None:
-                    raw = r.read()
+                    raw = b""
+                    while chunk := r.read1(1 << 20):
+                        raw += chunk
+                        if time.monotonic() > stop:
+                            raise TimeoutError
+                    if r.length:
+                        raise http.client.IncompleteRead(raw, r.length)
                     return gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
                 with open(dest, "wb") as f:
                     while chunk := r.read(1 << 20):
                         f.write(chunk)
+                        if time.monotonic() > stop:
+                            raise TimeoutError
                 return dest
         except urllib.error.HTTPError as e:
             last = f"HTTP {e.code}"
             if e.code == 404:
                 break
             wait = (30, 90, 180)[min(n, 2)] if e.code in (403, 429) else 5 * (n + 1)
-        except (OSError, TimeoutError) as e:
+        except (OSError, EOFError, http.client.HTTPException) as e:
             last, wait = f"{type(e).__name__}", 5 * (n + 1)
         if n + 1 < tries:
             time.sleep(wait)
@@ -151,7 +168,7 @@ def bulk_facts(j):
             if c in MONEY:
                 for unit, items in body["units"].items():
                     out.extend((c, unit, d.get("start"), d["end"], d["val"], d["accn"], d["form"], d["filed"])
-                               for d in items if d["end"] >= floor)
+                               for d in items if d["end"] >= floor and d["form"] in FACT_FORMS and d["val"] is not None)
     return out
 
 
@@ -202,7 +219,11 @@ def rows_from(facts, sic=""):
     if not cur:
         return None, []
     flows, instants, year_ends, revised = {}, {}, set(), {}
-    for c, unit, start, end, val, _, form, filed in sorted(facts, key=lambda d: (d[7], d[5])):
+    places = {}         # (accession, concept, value) -> the periods that filing gave it for
+    for c, unit, start, end, val, accn, *_ in facts:
+        if start and val:
+            places.setdefault((accn, c, val), []).append((start, end))
+    for c, unit, start, end, val, accn, form, filed in sorted(facts, key=lambda d: (d[7], d[5])):
         if unit not in (cur, f"{cur}/shares", "shares"):
             continue
         try:
@@ -215,6 +236,10 @@ def rows_from(facts, sic=""):
         if s and c in FLOW_NAMES:
             old = flows.setdefault(c, {}).get((s, e))
             if old is not None and abs(val - old) > 0.005 * max(abs(val), abs(old)):
+                twins = [k for k in places[(accn, c, val)] if k != (start, end)] if val else []
+                if any(abs(fc.span((dt.date.fromisoformat(a), dt.date.fromisoformat(b))) - fc.span((s, e))) < 10
+                       for a, b in twins) and c not in SHARE_NAMES:
+                    continue    # not a restatement: the filing tagged another period's figure here too
                 revised.setdefault(c, set()).add((s, e))
             flows[c][(s, e)] = val
             if form in ANNUAL and fc.is_year((s, e)):
@@ -287,6 +312,15 @@ def index_members():
     return out
 
 
+def exempt_fields(sic):
+    """Lines a kind of company does not report. Property companies and REITs do have debt."""
+    if sic[:2] == "65" or sic == "6798":
+        return ("inventory", "capex_ttm")
+    if sic[:1] == "6":
+        return ("inventory", "capex_ttm", "debt_current", "debt_noncurrent")
+    return ()
+
+
 def index_gaps(latest):
     """Index members that cannot be used today, by ticker."""
     good = {r["ticker"] for r in latest if r["status"] == "OK"}
@@ -310,7 +344,8 @@ def build(by_cik, results, today, fetch_direct=direct, members=frozenset(), max_
             results[cik][0].extend(got)
             read += bool(got)
             failed += not got
-        except (SourceError, ET.ParseError, ValueError):
+        except Exception as e:      # one odd filing must not end the run; the company stays BEHIND
+            print(f"direct read failed: CIK {cik} {g[0]} {type(e).__name__}")
             failed += 1
     periods, latest = [], []
     for cik in sorted(by_cik):
@@ -319,14 +354,15 @@ def build(by_cik, results, today, fetch_direct=direct, members=frozenset(), max_
         names = sorted(by_cik[cik])
         head = {"ticker": names[0][0], "company_id": cik, "name": names[0][1], "currency": cur or ""}
         periods += [{**head, **r} for r in rows]
-        row = fc.latest_row(rows, filed[0][2] if filed else None, financial=sic[:1] == "6")
+        row = fc.latest_row(rows, filed[0][2] if filed else None, exempt=exempt_fields(sic), today=today)
         if row is None:
             row = {"status": "NO_DATA", "filed_period_end": filed[0][2] if filed else "",
                    "missing": "no 10-K/10-Q/20-F/40-F on file" if not filed else "report filed without usable XBRL"}
         for t, n, ex in names:
             latest.append({**head, **row, "ticker": t, "name": n, "market": ex})
     latest.sort(key=lambda r: r["ticker"])
-    note = f"{read} filings read directly; {failed} could not be; {max(0, len(queue) - max_direct)} not tried"
+    late = len({r["company_id"] for r in latest if r["status"] == "LATE"})
+    note = f"{late} companies have published nothing recent (LATE); {read} filings read directly; {failed} could not be; {max(0, len(queue) - max_direct)} not tried"
     return periods, latest, note
 
 
@@ -334,6 +370,7 @@ def main():
     now = dt.datetime.now(dt.timezone.utc)
     stamp = now.strftime("%Y-%m-%d %H:%M UTC")
     tmp = pathlib.Path(os.environ.get("RUNNER_TEMP", "/tmp"))
+    fc.start_status(OUT / "status.csv", "US", stamp)
     try:
         by_cik = universe(fetch(TICKERS_URL))
         fz, sz = tmp / "companyfacts.zip", tmp / "submissions.zip"
@@ -349,13 +386,19 @@ def main():
         before = {r["company_id"] for r in fc.read_csv(OUT / "us_latest.csv") if r["status"] != "NO_DATA"}
         if len(ok) < max(MIN_COMPANIES, MAX_SHRINK * len(before)):
             raise SourceError(f"only {len(ok)} companies with data (previous {len(before)})")
-    except (SourceError, zipfile.BadZipFile, KeyError, ValueError) as e:
+        newest = max((f[3] for _, _, filed in results.values() for f in filed), default="")
+        if newest < (now.date() - dt.timedelta(days=MAX_FILING_AGE)).isoformat():
+            raise SourceError(f"the list of filings is old (newest {newest or 'none'})")
+        current = sum(r["status"] != "BEHIND" for r in ok.values())
+        if current < MIN_CURRENT * len(ok):
+            raise SourceError(f"only {current} of {len(ok)} companies have their newest report")
+        fc.write_csv(OUT / "us_periods.csv", fc.PERIOD_COLUMNS, periods)
+        fc.write_csv(OUT / "us_latest.csv", fc.LATEST_COLUMNS, latest)
+    except Exception as e:      # whatever went wrong, the status file must say so
         fc.update_status(OUT / "status.csv", {"market": "US", "result": "FAIL", "checked_utc": stamp,
                                               "note": f"old files kept: {type(e).__name__}: {str(e)[:150]}"})
         print(f"::error::US financials failed: {e}")
         return 1
-    fc.write_csv(OUT / "us_periods.csv", fc.PERIOD_COLUMNS, periods)
-    fc.write_csv(OUT / "us_latest.csv", fc.LATEST_COLUMNS, latest)
     fc.update_status(OUT / "status.csv", {
         "market": "US", "result": "OK", "checked_utc": stamp, "last_ok_utc": stamp,
         "companies_listed": len(by_cik), "companies_with_data": len(ok),
