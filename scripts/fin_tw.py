@@ -10,6 +10,7 @@ All amounts are in New Taiwan dollars (reports file in thousands; the scale is a
 """
 import concurrent.futures as cf
 import datetime as dt
+import multiprocessing
 import os
 import pathlib
 import re
@@ -257,7 +258,8 @@ def main():
         store, workers = {}, os.cpu_count() or 2
         early = early_quarter(today)
         wanted = ([early] if early else []) + due_quarters(today, N_ARCHIVES)
-        with cf.ProcessPoolExecutor(workers) as ex, cf.ThreadPoolExecutor(PARALLEL_DOWNLOADS) as pool:
+        # spawn: forking while download threads run can deadlock
+        with cf.ProcessPoolExecutor(workers, multiprocessing.get_context("spawn")) as ex, cf.ThreadPoolExecutor(PARALLEL_DOWNLOADS) as pool:
             jobs = [pool.submit(download, y, q, tmp, *((100_000, 1) if (y, q) == early else ())) for y, q in wanted]
             for (y, q), job in zip(wanted, jobs):       # merged newest first, whatever arrives first
                 try:
