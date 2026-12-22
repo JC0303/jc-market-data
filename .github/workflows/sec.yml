@@ -5,7 +5,7 @@ on:
     - cron: "17 21 * * 0"   # Monday 05:17 Taipei
   push:
     branches: [main]
-    paths: [scripts/sec_revenue.py, scripts/us_universe.py, .github/workflows/sec.yml]
+    paths: [scripts/sec_revenue.py, scripts/us_universe.py, scripts/fin_common.py, scripts/fin_us.py, scripts/fin_tw.py, .github/workflows/sec.yml]
   workflow_dispatch:
 
 permissions:
@@ -47,3 +47,37 @@ jobs:
           git add data/sec_revenue.csv data/us
           git diff --cached --quiet || git commit -m "SEC revenue and US lists update $(date -u +%F)"
           git pull --rebase && git push
+
+  # 2026-12-22: full statements (income, balance sheet, cash flow) of every listed Taiwan and
+  # US company, on the same weekly schedule. Runs after `fetch` so the two jobs never push at once.
+  financials:
+    needs: fetch
+    if: "!cancelled()"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet requests
+      - name: Taiwan statements (公開資訊觀測站)
+        run: python scripts/fin_tw.py
+      - name: US statements (SEC)
+        if: "!cancelled()"
+        env:
+          SEC_UA: ${{ secrets.SEC_UA }}
+        run: python scripts/fin_us.py
+      - name: Commit data
+        if: "!cancelled()"
+        shell: bash
+        run: |
+          python scripts/check_public.py || exit 1
+          git config user.name "jc-market-data-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/fin
+          git diff --cached --quiet || git commit -m "Financial statements update $(date -u +%F)"
+          for n in 1 2 3; do git pull --rebase && git push && exit 0; sleep 10; done
+          exit 1

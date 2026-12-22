@@ -63,3 +63,11 @@ def test_a_committed_env_file_is_blocked(tmp_path, monkeypatch):
     (tmp_path / ".env").write_text("A=1\n")
     monkeypatch.setattr(check, "ROOT", tmp_path)
     assert any(".env" in p for p in check.problems())
+
+
+def test_a_personal_column_in_a_financial_file_is_blocked(tmp_path, monkeypatch):
+    fin = tmp_path / "data/fin"
+    fin.mkdir(parents=True)
+    (fin / "tw_latest.csv").write_text("ticker,shares_owned\n1101,5\n")
+    monkeypatch.setattr(check, "ROOT", tmp_path)
+    assert any("unexpected CSV columns" in p for p in check.problems())
