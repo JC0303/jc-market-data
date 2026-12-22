@@ -230,7 +230,7 @@ def build(store, universe, today):
                 continue                # public but not traded anywhere
             name, market = c["info"].get("CompanyChineseName", ""), "興櫃"
         head = {"ticker": code, "company_id": code, "name": name, "market": market, "currency": "TWD"}
-        rows = fc.period_rows(c["flows"], c["instants"], FLOWS, SHARES, INSTANTS) if c else []
+        rows = fc.period_rows(c["flows"], c["instants"], FLOWS, SHARES, INSTANTS, halves=market == "興櫃") if c else []
         periods += [{**head, **r} for r in rows]
         # Emerging-market companies file half-yearly, so only Q2 and Q4 are due.
         due = expected

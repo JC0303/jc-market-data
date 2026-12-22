@@ -132,3 +132,16 @@ def test_no_failure_leaves_an_old_ok(tmp_path, monkeypatch, broken):
     row = fc.read_csv(tmp_path / "status.csv")[0]
     assert broken != "newest archive half empty" or "20 of 40" in row["note"], row["note"]
     assert (row["result"], row["last_ok_utc"]) == ("FAIL", "last week") and not (tmp_path / "tw_latest.csv").exists()
+
+
+def test_emerging_company_with_only_a_half_year_report_is_current():
+    # Their second-quarter report has January to June only; the year before used to be shown as the newest.
+    def half(y, rev):
+        return "".join(['<ix:nonNumeric name="tifrs-notes:Market" contextRef="h">Emerging stock market</ix:nonNumeric>',
+                        ctx("h", f"{y}-01-01", f"{y}-06-30"), ctx("p", f"{y - 1}-01-01", f"{y - 1}-06-30"),
+                        ctx("fy", f"{y - 1}-01-01", f"{y - 1}-12-31"),
+                        fact("ifrs-full:Revenue", "h", rev), fact("ifrs-full:Revenue", "p", "40"),
+                        fact("ifrs-full:Revenue", "fy", "100")])
+    row = tw.build(store(half(2026, "60")), {}, dt.date(2026, 12, 22))[1][0]
+    assert (row["market"], row["status"], row["basis"], row["period_end"]) == ("興櫃", "OK", "H", "2026-06-30")
+    assert (row["revenue"], row["revenue_prior_year"], row["revenue_ttm"]) == (60000, 40000, 120000)

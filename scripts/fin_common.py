@@ -33,7 +33,7 @@ REQUIRED = ["revenue", "revenue_ttm", "net_income", "net_income_ttm", "operating
             "equity"]
 REQUIRED_NONFINANCIAL = ["capex_ttm", "inventory", "debt_current", "debt_noncurrent"]
 # The company itself has published nothing newer for this long: its last numbers are not current.
-LATE_DAYS = {"Q": 200, "FY": 550}
+LATE_DAYS = {"Q": 200, "H": 320, "FY": 550}
 
 
 def span(k):
@@ -99,6 +99,15 @@ def quarters_of(facts, revised=frozenset()):
                     and comparable((s, e0), (s, e1), facts, revised)):
                 out[e1] = (start, v1 - v0, True)
     return out
+
+
+def is_half(k):
+    return 175 <= span(k) <= 190
+
+
+def halves_of(facts):
+    """First-half figures of companies that publish no second quarter (Taiwan emerging market)."""
+    return {k[1]: (k[0], v, False) for k, v in facts.items() if is_half(k)}
 
 
 def years_of(facts):
@@ -210,8 +219,8 @@ def instant_value(instants, rule, end):
 
 
 def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9, n_years=4, year_ends=None,
-                revised=None):
-    """Newest-first rows of one company: quarters (Q) then fiscal years (FY)."""
+                revised=None, halves=False):
+    """Newest-first rows of one company: quarters (Q), half years (H, only when `halves`), fiscal years (FY)."""
     concepts = {c for groups in flow_map.values() for g in groups for c in g}
     filed = flows
     flows = {c: drop_mislabelled(v) if c in concepts else v for c, v in flows.items()}
@@ -219,9 +228,10 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
     q_all = {c: quarters_of(flows[c], revised.get(c, frozenset())) for c in concepts if c in flows}
     y_all = {c: years_of(flows[c]) for c in concepts if c in flows}
     t_all = {c: ttm_of(flows[c], revised.get(c, frozenset())) for c in concepts if c in flows}
+    h_all = {c: halves_of(flows[c]) for c in concepts if c in flows} if halves else {}
     rows = []
     prefer = None       # revenue concept of the newest period
-    for kind, series, limit in (("Q", q_all, n_quarters), ("FY", y_all, n_years)):
+    for kind, series, limit in (("Q", q_all, n_quarters), ("H", h_all, 2), ("FY", y_all, n_years)):
         anchors = [c for f in ("revenue", "net_income", "operating_cash_flow") for g in flow_map[f] for c in g]
         ends = {e for c in anchors for e in series.get(c, {})}
         if kind == "FY" and year_ends is not None:
@@ -251,7 +261,7 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
                     derived.append("revenue")
                     starts.append(parts[0][0])
             r["period_start"] = max(set(starts), key=starts.count).isoformat() if starts else ""
-            test = is_quarter if kind == "Q" else is_year
+            test = {"Q": is_quarter, "H": is_half, "FY": is_year}[kind]
             for f in SHARE_FIELDS:
                 for c in share_map[f]:
                     v = next((v for k, v in flows.get(c, {}).items() if k[1] == end and test(k)), None)
@@ -314,12 +324,13 @@ def latest_row(rows, filed_period_end=None, exempt=(), today=None):
     `exempt`: fields this kind of company does not report, so a blank is not a gap."""
     qs = [r for r in rows if r["period_type"] == "Q"]
     ys = [r for r in rows if r["period_type"] == "FY"]
-    if not qs and not ys:
+    hs = [r for r in rows if r["period_type"] == "H"]
+    if not qs and not ys and not hs:
         return None
-    use_q = bool(qs) and (not ys or qs[0]["period_end"] >= ys[0]["period_end"])
-    series = qs if use_q else ys
-    cur = series[0]
-    out = {"basis": "Q" if use_q else "FY", "period_end": cur["period_end"]}
+    # The newest period; when two end the same day the shorter one says more.
+    cur = max((s[0] for s in (qs, hs, ys) if s), key=lambda r: (r["period_end"], -"Q H FY".split().index(r["period_type"])))
+    use_q = cur["period_type"] == "Q"
+    out = {"basis": cur["period_type"], "period_end": cur["period_end"]}
     for f in ("revenue", "net_income", "diluted_shares", *INSTANT_FIELDS):
         if f in cur:
             out[f] = cur[f]
