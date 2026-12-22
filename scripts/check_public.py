@@ -21,6 +21,8 @@ ALLOWED_DATA = {
     'data/sec_revenue.csv',
     'data/us/sp500.csv', 'data/us/sp400.csv', 'data/us/sp600.csv', 'data/us/ndx.csv',
     'data/us/status.csv',
+    'data/fin/us_periods.csv', 'data/fin/us_latest.csv', 'data/fin/tw_periods.csv',
+    'data/fin/tw_latest.csv', 'data/fin/status.csv',
     *(f'data/market/{name}.csv' for name in (
         'tw_index', 'otc_index', 'tw_institution', 'otc_institution', 'tw_margin', 'otc_margin',
         'tx_oi', 'SP500', 'VIXCLS', 'DGS10', 'DFF', 'DEXTAUS', 'status', 'freshness')),
@@ -70,6 +72,25 @@ def check_series(path):
 
 
 
+def check_financials(path):
+    # Exactly the approved columns, so no personal column can ride along in a large file.
+    if __name__ == "__main__":
+        import fin_common as fc
+    else:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('fin_common', pathlib.Path(__file__).with_name('fin_common.py'))
+        fc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fc)
+    expected = (fc.STATUS_COLUMNS if path.stem == 'status'
+                else fc.PERIOD_COLUMNS if path.stem.endswith('_periods') else fc.LATEST_COLUMNS)
+    with path.open(encoding='utf-8', newline='') as f:
+        reader = csv.reader(f)
+        if next(reader, []) != expected:
+            raise ValueError('unexpected CSV columns')
+        if any(len(row) != len(expected) for row in reader):
+            raise ValueError('row with a wrong number of columns')
+
+
 def _secret_scan():
     if __name__ == "__main__":
         import secret_scan
@@ -99,6 +120,11 @@ def problems():
             try:
                 check_series(path)
             except (ValueError, TypeError, KeyError, csv.Error, InvalidOperation) as exc:
+                found.append(f'{rel}: {exc}')
+        if rel.startswith('data/fin/') and rel in ALLOWED_DATA:
+            try:
+                check_financials(path)
+            except (ValueError, csv.Error) as exc:
                 found.append(f'{rel}: {exc}')
         if (path.suffix in TEXT or rel.startswith('data/market/')) and rel != 'scripts/check_public.py' and not rel.startswith('tests/'):
             text = path.read_text(encoding='utf-8', errors='replace')

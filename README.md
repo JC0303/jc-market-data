@@ -3,6 +3,7 @@
 Public copies of official market data, refreshed by GitHub Actions:
 
 - `data/tw/` — TWSE / TPEx daily quotes and P/E, MOPS monthly revenue (weekdays, 18:05 Taipei). `freshness.csv` says whether each day's files are current.
+- `data/fin/` — full statements (income, balance sheet, cash flow) of every listed Taiwan and US company (Mondays; see below).
 - `data/sec_revenue.csv` — latest-quarter revenue and net income from the SEC XBRL frames API (Mondays).
 
 Only public market data lives here. `scripts/check_public.py` runs before every commit and blocks anything else, including any API key, token or password (`scripts/secret_scan.py`, added 2026-11-28).
@@ -36,3 +37,29 @@ GitHub Actions 每週一至五台北 18:40 排程更新 `data/market/`。每列�
 2026-12-07 起：`data/us/sp500.csv`、`sp400.csv`、`sp600.csv` 是 S&P 500／中型 400／小型 600 的成分股名單（代號、名稱、GICS 產業等五欄），每週一隨 SEC 工作更新。來源是維基百科三個清單頁的成分股表（二手來源；官方名單屬 S&P Dow Jones Indices，沒有免費版）。原因：試算表原本直接用 IMPORTHTML 讀維基百科，S&P 400 那一頁長大到超過 Google 的匯入上限後整份讀不到，美股初篩少了 400 檔卻沒有任何警示。抓不到或檢查不過（列數不在合理範圍、代號重複或格式不對、產業不是 GICS 11 類）時保留上一份，原因寫在 `data/us/status.csv`；上一份超過 35 天才讓工作失敗。
 
 2026-12-09 起另有 `data/us/ndx.csv`：Nasdaq-100 成分股（約 101 列，Alphabet 兩種股票都列）。美股初篩原本只涵蓋 S&P 1500，不在裡面的 Nasdaq-100 大型股（ASML、ARM 等外國公司與新加入的成分股）從來沒被篩過。來源是維基百科 Nasdaq-100 頁的成分股表；那張表用 ICB 產業分類（不是 GICS），所以這個檔的欄位是 Symbol、Security、Sector、Sub-Industry、Classification，最後一欄註明是 ICB 還是 GICS。檢查與保留上一份的規則和另外三份相同。
+
+## 全部公司的財報（data/fin，2026-12-22 起）
+
+每週一隨 SEC 工作更新，台股、美股**每一家**上市公司的損益表、資產負債表、現金流量表重點數字。只放官方申報的數字，或同一個科目申報數字的相加減（例如全年減前三季，欄位 `derived` 會列出是哪幾欄）。量不到就留空白，不推估、不沿用舊值。
+
+| 檔案 | 內容 |
+|---|---|
+| status.csv | **先讀這個。** 每個市場一列：這次有沒有成功、上市公司幾家、有數字幾家、最新一期已到幾家、落後幾家、完全沒有幾家 |
+| tw_latest.csv、us_latest.csv | 每檔一列，最新一期加近十二個月合計（`_ttm`）。`status`：OK＝已是最新一期；BEHIND＝公司已申報更新的財報，但這裡還沒有；LATE＝公司自己很久沒有公布新財報（季報超過 200 天、年報超過 550 天），數字是舊的；NO_DATA＝沒有可用的財報；`missing`＝重要但量不到的欄位 |
+| tw_periods.csv、us_periods.csv | 每家最近 9 季（Q）、興櫃的上半年（H）與最多 4 個會計年度（FY） |
+
+- 金額是原幣的「元」（台股新台幣；美股看 `currency`，外國公司可能是歐元、人民幣等，不可直接相加或排名）。
+- `basis`＝FY 的公司（多半是只交年報的外國公司）那一列的營收、獲利是**全年**，不是一季。
+- `revenue_yoy_pct` 只在兩期用同一個營收科目、而且去年同期大於零時才算。
+- `diluted_shares` 是該季申報的稀釋加權平均股數；最新一季剛好是會計年度最後一季時，公司只申報全年平均，這裡放的就是全年平均。台股沒有這個欄位，一律空白。
+- `capex` 是正數；`free_cash_flow_ttm`＝近十二個月營業現金流減資本支出。
+- 美股來源：SEC 的 companyfacts 與 submissions 兩個整包檔；整包檔漏掉的 10-Q／10-K（公用事業、REIT 常見）直接讀那份申報。範圍是在交易所掛牌的公司，不含 OTC；外國公司多數只有年報（`basis`＝FY），少數自願用標準格式申報季報的才有單季。只採用財務報表類的申報（10-Q、10-K、20-F、40-F、6-K、8-K），不採用股東會委託書裡的薪酬表。
+- 台股來源：公開資訊觀測站每季的 iXBRL 整包檔。上市、上櫃為主，興櫃另外列（只交半年報，上半年那期 `basis`＝H，營收與獲利是**半年**合計）。金融業沒有存貨、資本支出、借款這類欄位，空白不列入 `missing`；銀行與金控的 `revenue` 是「淨收益」，保險公司是「保險收入」。興櫃與申報期限前的公司，OK 指依法應該已公布的最新一期。
+- `debt_current`＋`debt_noncurrent` 是分開申報的有息負債；公司只申報一個長期負債總數時看 `long_term_debt_total`（已含一年內到期的部分，不可再加 `debt_current`）。台股負債表上沒有借款那幾行的公司，這幾欄是空白。
+- 公司事後重編（賣掉事業、合併）而兩期基礎不同時，不相減，留空白；`missing` 出現 `revenue_basis_conflict` 表示全年與四季加總對不起來（多半是賣掉或分割事業），這時近十二個月營收、營業利益留空白，也不可直接比歷史。公司換了申報主體（例如改成新控股公司）時，舊主體的歷史不會接上，近十二個月合計是空白。
+- 同一家公司有多檔股票（GOOG、GOOGL）時，`us_latest.csv` 每檔一列，`us_periods.csv` 只存一份，用 `company_id` 對。
+- 應收帳款讓售、可轉債條件、客戶集中度等寫在附註文字裡的事，不在這些檔案裡，仍要讀財報本文。
+- `net_income` 是歸屬母公司股東的淨利；公司有申報這個數但算不出該期時留空白，不會改放含少數股權的淨利。明顯標錯期間或單位（差 500 倍以上）的申報值不採用。
+- status.csv 一開始就先寫 FAIL，全部做完才改成 OK，所以中途當掉或被中斷都看得出來。只有整個工作被 GitHub 中止時狀態檔不會更新，因此另外要看 `last_ok_utc` 是否超過 14 天。
+- 不到九成的公司拿到最新一期，或 SEC 的申報清單超過 10 天沒更新，也算失敗。
+- 任何一個來源失敗：保留上一份檔案、status.csv 寫 FAIL 與原因、工作以失敗結束。檔數比上一份明顯變少也算失敗。
