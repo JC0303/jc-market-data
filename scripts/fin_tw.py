@@ -2,7 +2,8 @@
 
 Source: the 公開資訊觀測站 quarterly archives of all filed iXBRL reports (one ZIP per quarter,
 about 90 MB, 2,000+ companies). Each report carries this quarter, the same quarter last year,
-both year-to-date figures and the balance sheets, so six archives cover nine quarters. The server is slow (about four minutes per archive).
+both year-to-date figures and the balance sheets, so six archives cover nine quarters. The server is slow (four to eight minutes per archive),
+so three are fetched at a time.
 
 Output (data/fin/): tw_periods.csv, tw_latest.csv, and the TW line of status.csv.
 All amounts are in New Taiwan dollars (reports file in thousands; the scale is applied).
@@ -26,6 +27,7 @@ HDR = {"User-Agent": "Mozilla/5.0 (jc-market-data research; github.com/JC0303/jc
 URL = ("https://mopsov.twse.com.tw/server-java/FileDownLoad?step=9&functionName=t203sb02"
        "&filePath=/home/html/nas/ifrs/{y}/&fileName=tifrs-{y}Q{q}.zip")
 N_ARCHIVES = 6
+PARALLEL_DOWNLOADS = 3
 MIN_ZIP_BYTES = 20_000_000
 MIN_COMPANIES = 1700
 MAX_SHRINK = 0.95
@@ -34,7 +36,9 @@ DEADLINES = {1: (5, 31, 0), 2: (8, 31, 0), 3: (11, 30, 0), 4: (3, 31, 1)}
 NAME = re.compile(r"-(ci|basi|bd|fh|ins|mim)-(cr|ir|er)-(\w{4,6})-(\d{4})Q([1-4])\.html?$", re.I)
 
 FLOWS = {
-    "revenue": [["Revenue"]],
+    # Industrial firms and brokers file Revenue. Banks and financial holdings file 淨收益 (Net revenue,
+    # confusingly tagged NetIncome / NetIncomeLoss), insurers 保險收入 (InsuranceRevenue).
+    "revenue": [["Revenue"], ["NetIncome"], ["NetIncomeLoss"], ["InsuranceRevenue"]],
     "cost_of_revenue": [["OperatingCosts"]],
     "gross_profit": [["GrossProfit"], ["GrossProfitLossFromOperations"]],
     "operating_income": [["ProfitLossFromOperatingActivities"]],
@@ -240,13 +244,16 @@ def main():
         if len(universe) < MIN_COMPANIES:
             raise SourceError(f"listed-company list has only {len(universe)} names")
         store, workers = {}, os.cpu_count() or 2
-        with cf.ProcessPoolExecutor(workers) as ex:
-            early = early_quarter(today)
-            for y, q in ([early] if early else []) + due_quarters(today, N_ARCHIVES):
+        early = early_quarter(today)
+        wanted = ([early] if early else []) + due_quarters(today, N_ARCHIVES)
+        with cf.ProcessPoolExecutor(workers) as ex, cf.ThreadPoolExecutor(PARALLEL_DOWNLOADS) as pool:
+            jobs = [pool.submit(download, y, q, tmp, *((100_000, 1) if (y, q) == early else ())) for y, q in wanted]
+            for (y, q), job in zip(wanted, jobs):       # merged newest first, whatever arrives first
                 try:
-                    path = download(y, q, tmp, *((100_000, 1) if (y, q) == early else ()))
+                    path = job.result()
                 except SourceError as e:
                     if (y, q) != early:
+                        pool.shutdown(wait=False, cancel_futures=True)
                         raise
                     print(f"early archive not there yet: {e}", flush=True)
                     continue
@@ -255,7 +262,6 @@ def main():
                     merge(store, part)
                 path.unlink()
                 print(f"{y}Q{q}: {len(members)} reports", flush=True)
-                time.sleep(3)
         periods, latest = build(store, universe, today)
         main_market = [r for r in latest if r["market"] != "興櫃"]
         ok = [r for r in main_market if r["status"] != "NO_DATA"]

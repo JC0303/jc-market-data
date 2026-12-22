@@ -89,3 +89,13 @@ def test_archive_failure_keeps_old_files(tmp_path, monkeypatch):
     assert tw.main() == 1
     assert (tmp_path / "tw_latest.csv").read_text() == "old"
     assert fc.read_csv(tmp_path / "status.csv")[0]["result"] == "FAIL"
+
+
+def test_banks_holdings_and_insurers_have_revenue():
+    # 淨收益 and 保險收入 are filed under their own names, so mapping only Revenue left them blank.
+    for tag in ("tifrs-bsci-basi:NetIncome", "tifrs-bsci-fh:NetIncomeLoss", "tifrs-bsci-ins:InsuranceRevenue"):
+        html = report(2026, "9").replace("ifrs-full:Revenue", tag)
+        s = {}
+        tw.merge(s, [("2801", "basi", *tw.parse(html))])
+        _, latest = tw.build(s, {"2801": ("x", "上市")}, dt.date(2026, 12, 22))
+        assert latest[0]["revenue"] == 9000, tag

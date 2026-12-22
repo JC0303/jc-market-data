@@ -1,28 +1,17 @@
-import sys, os, faulthandler, time, zipfile, re, collections, json, gzip, pathlib
-faulthandler.dump_traceback_later(150, repeat=True)
+import sys, pathlib, collections, time, requests
 sys.path.insert(0,"scripts")
+import fin_tw as t
 O=pathlib.Path("probe"); O.mkdir(exist_ok=True)
-def save(n,b): (O/(n+".gz")).write_bytes(gzip.compress(b,9))
+for a in ("t187ap06","t187ap07"):
+    for m in "LO":
+        for c in ("ci","basi","bd","fh","ins","mim"):
+            n=f"{a}_{m}_{c}.csv"
+            try:
+                r=requests.get("https://mopsfin.twse.com.tw/opendata/"+n,headers=t.HDR,timeout=40); r.raise_for_status(); (O/n).write_bytes(r.content); print(n,len(r.content),flush=True)
+            except Exception as e: print(n,type(e).__name__,flush=True)
+M=collections.Counter(); old=t.build
+def build(store,u,today):
+    print(collections.Counter(c["info"].get("Market") for c in store.values()),flush=True); return old(store,u,today)
+t.build=build
 if __name__=="__main__":
-    if sys.argv[1]=="tw":
-        import fin_tw as t
-        p=t.download(2026,3,"/tmp"); print("dl",time.process_time(),flush=True)
-        z=zipfile.ZipFile(p); ch=t.choose(z.namelist()); K=collections.Counter(c for _,c in ch.values()); print(K, [n for n in z.namelist() if not t.NAME.search(n)][:10],flush=True)
-        C=collections.defaultdict(collections.Counter); s=0; got=collections.Counter()
-        for code,(n,cat) in sorted(ch.items()):
-            if cat!="ci":
-                h=z.read(n).decode("utf-8","replace")
-                for x in set(re.findall(r'<ix:nonFraction name="([^"]+)"',h)):
-                    if not x.startswith(("tifrs-notes","tifrs-ar")): C[cat][x]+=1
-                if got[cat]<2: got[cat]+=1; save("x_"+n,h.encode())
-        save("tags",json.dumps({k:v.most_common() for k,v in C.items()}).encode()); print("tags ok",flush=True)
-        import runpy; sys.exit(t.main())
-    import fin_us as u
-    print(u.SUBS_URL,flush=True); r=u.main()
-    T=os.environ.get("RUNNER_TEMP","/tmp"); z=zipfile.ZipFile(T+"/companyfacts.zip"); by=u.universe(u.fetch(u.TICKERS_URL)); cik={t:c for c,v in by.items() for t,_,_ in v}
-    for t in []:
-        try:
-            g=json.loads(z.read(f"CIK{cik[t]:010d}.json"))["facts"]["us-gaap"]; hi=max(d["end"] for c in g.values() for l in c["units"].values() for d in l if d["form"] in("10-Q","10-K"))
-            print("@@",t,hi,[(c,l[-1]["val"]) for c,b in g.items() for un,l in b["units"].items() if l[-1]["end"]==hi and un=="USD" and re.search("^Revenue|RevenueNet|NetIncome|^ProfitLoss$|OperatingActivities|^Assets$|DebtC|DebtN|LongTermDebt|Notes|Borrowings|CommercialPaper|^Stockholders|PaymentsToAcquireP",c)])
-        except Exception as e: print(t,repr(e))
-    sys.exit(r)
+    s=time.time(); r=t.main(); print("secs",time.time()-s); sys.exit(r)

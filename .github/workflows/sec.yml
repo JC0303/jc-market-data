@@ -64,6 +64,7 @@ jobs:
           python-version: "3.12"
       - run: pip install --quiet requests
       - name: Taiwan statements (公開資訊觀測站)
+        timeout-minutes: 70     # slow server; the US step must still get its turn
         run: python scripts/fin_tw.py
       - name: US statements (SEC)
         if: "!cancelled()"
