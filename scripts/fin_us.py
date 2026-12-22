@@ -98,6 +98,7 @@ INSTANTS = {
     ],
     "debt_noncurrent": one("LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations",
                            "LongtermBorrowings", "NoncurrentPortionOfNoncurrentBorrowings"),
+    "long_term_debt_total": one("LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"),
 }
 FLOW_NAMES = {c for g in FLOWS.values() for x in g for c in x} | {c for x in SHARES.values() for c in x}
 INSTANT_NAMES = {c for alts in INSTANTS.values() for parts in alts for names, _ in parts for c in names}

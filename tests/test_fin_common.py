@@ -152,3 +152,17 @@ def test_fee_income_alone_is_not_shown_as_revenue():
     del f["Total"][(D(2026, 1, 1), D(2026, 9, 30))]              # newest total not filed
     r = rows(f)[0]
     assert r["period_end"] == "2026-09-30" and "revenue" not in r
+
+
+def test_one_balance_tagged_twice_is_counted_once():
+    e = D(2026, 9, 30)
+    assert fc.instant_value({"LTC": {e: 683}, "CP": {e: 683}}, INST["debt_current"], e) == (683, False)
+
+
+def test_year_that_disagrees_with_its_quarters_is_flagged():
+    f = company()
+    assert "revenue_basis_conflict" not in fc.latest_row(rows(f), "2026-09-30")["missing"]
+    for a, b, v in (((2025, 1, 1), (2025, 3, 31), 8), ((2025, 4, 1), (2025, 6, 30), 9),
+                    ((2025, 7, 1), (2025, 9, 30), 9), ((2025, 10, 1), (2025, 12, 31), 9)):
+        f["Total"][(D(*a), D(*b))] = v                           # 35 against a filed year of 100
+    assert "revenue_basis_conflict" in fc.latest_row(rows(f), "2026-09-30")["missing"]

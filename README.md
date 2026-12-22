@@ -54,5 +54,8 @@ GitHub Actions 每週一至五台北 18:40 排程更新 `data/market/`。每列�
 - `capex` 是正數；`free_cash_flow_ttm`＝近十二個月營業現金流減資本支出。
 - 美股來源：SEC 的 companyfacts 與 submissions 兩個整包檔；整包檔漏掉的 10-Q／10-K（公用事業、REIT 常見）直接讀那份申報。範圍是在交易所掛牌的公司，不含 OTC；外國公司的季報（6-K）沒有標準格式，所以只有年報。
 - 台股來源：公開資訊觀測站每季的 iXBRL 整包檔。上市、上櫃為主，興櫃另外列（只交半年報）。金融業沒有存貨、資本支出這類欄位的要求。
+- `debt_current`＋`debt_noncurrent` 是分開申報的有息負債；公司只申報一個長期負債總數時看 `long_term_debt_total`（已含一年內到期的部分，不可再加 `debt_current`）。台股負債表上沒有借款那幾行的公司，這幾欄是空白。
+- 公司事後重編（賣掉事業、合併）而兩期基礎不同時，不相減，留空白；`missing` 出現 `revenue_basis_conflict` 表示全年與四季加總對不起來，不可直接比歷史。
+- 同一家公司有多檔股票（GOOG、GOOGL）時，`us_latest.csv` 每檔一列，`us_periods.csv` 只存一份，用 `company_id` 對。
 - 應收帳款讓售、可轉債條件、客戶集中度等寫在附註文字裡的事，不在這些檔案裡，仍要讀財報本文。
 - 任何一個來源失敗：保留上一份檔案、status.csv 寫 FAIL 與原因、工作以失敗結束。檔數比上一份明顯變少也算失敗。

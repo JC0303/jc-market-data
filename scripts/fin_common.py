@@ -19,7 +19,8 @@ FLOW_FIELDS = ["revenue", "cost_of_revenue", "gross_profit", "operating_income",
                "net_income", "operating_cash_flow", "capex", "share_based_comp"]
 SHARE_FIELDS = ["eps_diluted", "diluted_shares"]   # filed values only, never subtracted
 INSTANT_FIELDS = ["cash", "receivables", "inventory", "payables", "current_assets", "current_liabilities",
-                  "total_assets", "total_liabilities", "equity", "debt_current", "debt_noncurrent"]
+                  "total_assets", "total_liabilities", "equity", "debt_current", "debt_noncurrent",
+                  "long_term_debt_total"]
 PERIOD_COLUMNS = ["ticker", "company_id", "name", "period_type", "period_start", "period_end", "currency",
                   *FLOW_FIELDS, *SHARE_FIELDS, *INSTANT_FIELDS, "revenue_concept", "derived"]
 TTM_FIELDS = ["revenue", "operating_income", "net_income", "operating_cash_flow", "capex", "share_based_comp"]
@@ -156,14 +157,15 @@ def instant_value(instants, rule, end):
     """rule: list of alternatives; each alternative is a list of (concepts, needed) parts that
     are added up. A needed part with no filed value rejects that alternative."""
     for parts in rule:
-        total, seen = 0, 0
+        total, seen, used = 0, 0, []
         for concepts, needed in parts:
             v = next((instants[c][end] for c in concepts if c in instants and end in instants[c]), None)
             if v is None and needed:
                 seen = -1
                 break
-            if v is not None:
+            if v is not None and not (v and v in used):    # one balance tagged twice counts once
                 total, seen = total + v, seen + 1
+                used.append(v)
         if seen > 0:
             return total, seen > 1
     return None, False
@@ -249,6 +251,16 @@ def _d(s):
     return dt.date.fromisoformat(s)
 
 
+def basis_conflict(qs, ys):
+    """The newest fiscal year and its own four quarters add up to different revenue: the company
+    changed basis (sold a business, retagged). Its history must not be compared blindly."""
+    for y in ys[:1]:
+        four = [q for q in qs if q["period_end"] <= y["period_end"] and q["period_start"] >= y["period_start"]]
+        if len(four) == 4 and all("revenue" in q for q in four) and y.get("revenue"):
+            return abs(sum(q["revenue"] for q in four) / y["revenue"] - 1) > 0.02
+    return False
+
+
 def latest_row(rows, filed_period_end=None, financial=False):
     """One summary row. Uses quarters when they are the newest thing filed, else the fiscal year."""
     qs = [r for r in rows if r["period_type"] == "Q"]
@@ -271,7 +283,12 @@ def latest_row(rows, filed_period_end=None, financial=False):
     if "operating_cash_flow_ttm" in out and "capex_ttm" in out:
         out["free_cash_flow_ttm"] = out["operating_cash_flow_ttm"] - out["capex_ttm"]
     need = REQUIRED + ([] if financial else REQUIRED_NONFINANCIAL)
-    out["missing"] = "/".join(f for f in need if f not in out)
+    if "long_term_debt_total" in out:       # filed as one figure, current part included
+        need = [f for f in need if f != "debt_noncurrent"]
+    gaps = [f for f in need if f not in out]
+    if basis_conflict(qs, ys):
+        gaps.append("revenue_basis_conflict")
+    out["missing"] = "/".join(gaps)
     if filed_period_end:
         out["filed_period_end"] = filed_period_end
         behind = (_d(filed_period_end) - _d(cur["period_end"])).days
