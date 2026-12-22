@@ -20,7 +20,7 @@ if __name__=="__main__":
     import fin_us as u
     print(u.SUBS_URL,flush=True); r=u.main()
     T=os.environ.get("RUNNER_TEMP","/tmp"); z=zipfile.ZipFile(T+"/companyfacts.zip"); by=u.universe(u.fetch(u.TICKERS_URL)); cik={t:c for c,v in by.items() for t,_,_ in v}
-    for t in "OGS MTH APA MC AMH CLSK BKNG VTRS BDX CNK AGNC T DOV GEHC LEN SEIC WGO AAMI TRUP AMT CMG DDOG PLTR CRM NOW".split():
+    for t in []:
         try:
             g=json.loads(z.read(f"CIK{cik[t]:010d}.json"))["facts"]["us-gaap"]; hi=max(d["end"] for c in g.values() for l in c["units"].values() for d in l if d["form"] in("10-Q","10-K"))
             print("@@",t,hi,[(c,l[-1]["val"]) for c,b in g.items() for un,l in b["units"].items() if l[-1]["end"]==hi and un=="USD" and re.search("^Revenue|RevenueNet|NetIncome|^ProfitLoss$|OperatingActivities|^Assets$|DebtC|DebtN|LongTermDebt|Notes|Borrowings|CommercialPaper|^Stockholders|PaymentsToAcquireP",c)])
