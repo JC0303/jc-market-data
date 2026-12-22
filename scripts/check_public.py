@@ -21,6 +21,8 @@ ALLOWED_DATA = {
     'data/sec_revenue.csv',
     'data/us/sp500.csv', 'data/us/sp400.csv', 'data/us/sp600.csv', 'data/us/ndx.csv',
     'data/us/status.csv',
+    'data/fin/us_periods.csv', 'data/fin/us_latest.csv', 'data/fin/tw_periods.csv',
+    'data/fin/tw_latest.csv', 'data/fin/status.csv',
     *(f'data/market/{name}.csv' for name in (
         'tw_index', 'otc_index', 'tw_institution', 'otc_institution', 'tw_margin', 'otc_margin',
         'tx_oi', 'SP500', 'VIXCLS', 'DGS10', 'DFF', 'DEXTAUS', 'status', 'freshness')),
@@ -119,6 +121,25 @@ def readable(path):
     return raw.decode('utf-8', errors='replace') + '\n' + raw.decode('cp950', errors='replace')
 
 
+def check_financials(path):
+    # Exactly the approved columns, so no personal column can ride along in a large file.
+    if __name__ == "__main__":
+        import fin_common as fc
+    else:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('fin_common', pathlib.Path(__file__).with_name('fin_common.py'))
+        fc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fc)
+    expected = (fc.STATUS_COLUMNS if path.stem == 'status'
+                else fc.PERIOD_COLUMNS if path.stem.endswith('_periods') else fc.LATEST_COLUMNS)
+    with path.open(encoding='utf-8', newline='') as f:
+        reader = csv.reader(f)
+        if next(reader, []) != expected:
+            raise ValueError('unexpected CSV columns')
+        if any(len(row) != len(expected) for row in reader):
+            raise ValueError('row with a wrong number of columns')
+
+
 def _secret_scan():
     if __name__ == "__main__":
         import secret_scan
@@ -157,12 +178,18 @@ def problems():
                 check_table(path, HEADERS[rel])
             except (ValueError, csv.Error) as exc:
                 found.append(f'{rel}: {exc}')
+        financials = rel.startswith('data/fin/') and rel in ALLOWED_DATA     # names of companies, like the six files
+        if financials:
+            try:
+                check_financials(path)
+            except (ValueError, csv.Error) as exc:
+                found.append(f'{rel}: {exc}')
         official = rel.startswith('data/tw/') and rel in ALLOWED_DATA and path.stem not in ('status', 'freshness')
         if official:
             problem = official_problem(path)
             if problem:
                 found.append(f'{rel}: {problem}')
-        elif rel not in WORD_LISTS:
+        elif rel not in WORD_LISTS and not financials:
             hit = PERSONAL.search(rel) or PERSONAL.search(readable(path))
             if hit:
                 found.append(f'{rel}: contains "{hit.group(0)}", which belongs in the private repo')
