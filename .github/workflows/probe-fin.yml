@@ -1,0 +1,14 @@
+name: probe-fin
+on:
+  push:
+    branches: [claude/project-thread-0bzowd]
+    paths: [.github/workflows/probe-fin.yml, scripts/probe_fin.py]
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q requests
+      - env: {SEC_UA: "${{ secrets.SEC_UA }}"}
+        run: python scripts/probe_fin.py
