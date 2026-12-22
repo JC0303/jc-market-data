@@ -1,7 +1,7 @@
 source,result,checked_utc,bytes,url,error,data_date,expected,fresh,stale_kept
-bwibbu_all,ok,2026-12-22 04:58 UTC,53191,https://www.twse.com.tw/exchangeReport/BWIBBU_ALL?response=open_data,,2026-12-21,2026-12-21,yes,no
-stock_day_all,ok,2026-12-22 04:58 UTC,138535,https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data,,2026-12-21,2026-12-21,yes,no
-tpex_pe,ok,2026-12-22 04:58 UTC,68071,https://www.tpex.org.tw/web/stock/aftertrading/peratio_analysis/pera_result.php?l=zh-tw&o=csv,,2026-12-21,2026-12-21,yes,no
-tpex_close,ok,2026-12-22 04:58 UTC,1932753,"https://www.tpex.org.tw/web/stock/aftertrading/daily_close_quotes/stk_quote_result.php?l=zh-tw&o=csv&d=115/12/22&s=0,asc,0",,2026-12-21,2026-12-21,yes,no
-mops_rev_L,ok,2026-12-22 04:58 UTC,208818,https://mopsfin.twse.com.tw/opendata/t187ap05_L.csv,,2026-11-01,2026-11-01,yes,no
-mops_rev_O,ok,2026-12-22 04:58 UTC,170153,https://mopsfin.twse.com.tw/opendata/t187ap05_O.csv,,2026-11-01,2026-11-01,yes,no
+bwibbu_all,ok,2026-12-22 05:52 UTC,53191,https://www.twse.com.tw/exchangeReport/BWIBBU_ALL?response=open_data,,2026-12-21,2026-12-21,yes,no
+stock_day_all,ok,2026-12-22 05:52 UTC,138535,https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data,,2026-12-21,2026-12-21,yes,no
+tpex_pe,ok,2026-12-22 05:52 UTC,68071,https://www.tpex.org.tw/web/stock/aftertrading/peratio_analysis/pera_result.php?l=zh-tw&o=csv,,2026-12-21,2026-12-21,yes,no
+tpex_close,ok,2026-12-22 05:52 UTC,1932753,"https://www.tpex.org.tw/web/stock/aftertrading/daily_close_quotes/stk_quote_result.php?l=zh-tw&o=csv&d=115/12/22&s=0,asc,0",,2026-12-21,2026-12-21,yes,no
+mops_rev_L,ok,2026-12-22 05:52 UTC,208818,https://mopsfin.twse.com.tw/opendata/t187ap05_L.csv,,2026-11-01,2026-11-01,yes,no
+mops_rev_O,ok,2026-12-22 05:52 UTC,170153,https://mopsfin.twse.com.tw/opendata/t187ap05_O.csv,,2026-11-01,2026-11-01,yes,no
