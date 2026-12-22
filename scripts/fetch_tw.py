@@ -204,8 +204,12 @@ def main():
             print(f"{name},FAIL,{err}", flush=True)
             continue
 
-        (OUT / f"{name}.csv").write_bytes(stored_bytes(name, body))
         d, raw = parse_data_date(name, body)
+        # A reply whose date cannot be read may be an error page: it must not replace
+        # a good file (review 2026-12-22). The verdict is DATE_UNKNOWN either way.
+        keep_old = d is None and (OUT / f"{name}.csv").exists()
+        if not keep_old:
+            (OUT / f"{name}.csv").write_bytes(stored_bytes(name, body))
         if d is None:
             unknown.append(name)
             fresh = "unknown"
@@ -219,7 +223,7 @@ def main():
         rows.append({
             "source": name, "result": "ok", "checked_utc": stamp, "bytes": str(len(body)),
             "url": used, "error": "", "data_date": d.isoformat() if d else f"unparsed:{raw}",
-            "expected": expected.isoformat(), "fresh": fresh, "stale_kept": "no",
+            "expected": expected.isoformat(), "fresh": fresh, "stale_kept": "yes" if keep_old else "no",
         })
         print(f"{name},ok,{len(body)} bytes,data_date={d},expected={expected},fresh={fresh}", flush=True)
 

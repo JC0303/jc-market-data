@@ -93,9 +93,14 @@ def _files(root):
 
 
 def scan_repo(root):
+    """Every problem in one repo. Nothing to scan is itself a problem: a mistyped
+    path used to print "clean" (review 2026-12-22)."""
     found = []
     known = _known_values()
-    for rel, path in _files(root):
+    files = _files(root) if pathlib.Path(root).is_dir() else []
+    if not files:
+        return ["NOT SCANNED: folder missing or no files in it"]
+    for rel, path in files:
         for msg in check_path(rel):
             found.append(f"{rel}: {msg}")
         try:
@@ -117,5 +122,5 @@ if __name__ == "__main__":
         bad += len(problems)
         for p in problems:
             print(f"LEAK {pathlib.Path(r).name}/{p}")
-        print(f"{pathlib.Path(r).resolve().name}: {'clean' if not problems else f'{len(problems)} possible key(s)'}")
+        print(f"{pathlib.Path(r).resolve().name}: {'clean' if not problems else f'{len(problems)} problem(s)'}")
     sys.exit(1 if bad else 0)

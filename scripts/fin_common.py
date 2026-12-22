@@ -28,7 +28,7 @@ LATEST_COLUMNS = ["ticker", "company_id", "name", "market", "currency", "basis",
                   "status", "revenue", "revenue_prior_year", "revenue_yoy_pct", "net_income",
                   "net_income_prior_year", *[f"{f}_ttm" for f in TTM_FIELDS], "free_cash_flow_ttm",
                   *INSTANT_FIELDS, "diluted_shares", "missing"]
-# What the holding and buy checks need; a blank one is named in the `missing` column.
+# The figures a reader most often relies on; a blank one is named in the `missing` column.
 REQUIRED = ["revenue", "revenue_ttm", "net_income", "net_income_ttm", "operating_cash_flow_ttm", "total_assets",
             "equity"]
 REQUIRED_NONFINANCIAL = ["capex_ttm", "inventory", "debt_current", "debt_noncurrent"]

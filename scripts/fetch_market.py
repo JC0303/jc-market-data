@@ -40,7 +40,13 @@ def number(value):
     return result
 
 
+class EmptyTable(ValueError):
+    """官方正常回應，但指定期間沒有任何資料（例如當月第一個平日就是假日）。"""
+
+
 def table_rows(fields, records, required):
+    if not records and fields and not set(required) - set(fields):
+        raise EmptyTable("空表")
     if not records or not fields or len(set(fields)) != len(fields) or set(required) - set(fields):
         raise ValueError(f"空表或缺少必要欄位 {sorted(set(required) - set(fields or []))}")
     return [dict(zip(fields, row, strict=True)) for row in records]
@@ -103,7 +109,8 @@ def parse_exchange(name, body):
     if not isinstance(payload, dict):
         raise ValueError("交易所未回傳資料表物件")
     if str(payload.get("stat", "")).lower() != "ok":
-        raise ValueError(f"交易所狀態 {payload.get('stat')}")
+        kind = EmptyTable if "沒有符合條件的資料" in str(payload.get("stat")) else ValueError
+        raise kind(f"交易所狀態 {payload.get('stat')}")
     table = payload["tables"][0] if "tables" in payload else payload
     if name in INDEX:
         return parse_indices(name, table)
@@ -387,6 +394,11 @@ def daily(out, now, getter=download, history_problems=None, scheduled=None):
             continue
         retry_errors = []
         if name == "tw_margin":
+            # 指數日曆已經走過那天、而那天不是交易日，就不會有餘額可補；
+            # 否則休市日會永遠留在待補名單，每天都報落後（2026-12-22 檢查發現）。
+            calendar_days = read_series(out, "tw_index").keys()
+            pending -= {d for d in pending if calendar_days and min(calendar_days) <= d < max(calendar_days)
+                        and d not in calendar_days}
             for day in sorted(d for d in pending if d < expected):
                 try:
                     recovered = observations(name, day, day, getter)
@@ -401,7 +413,14 @@ def daily(out, now, getter=download, history_problems=None, scheduled=None):
                 # 跨月後補回上個月還沒收到的日子。指數是缺日的日曆，這裡漏掉就永遠不會被算成缺日。
                 for first, last in months(max(old), start - dt.timedelta(days=1)):
                     earlier.update(observations(name, first, last, getter))
-            new = observations(name, start, end, getter)
+            try:
+                new = observations(name, start, end, getter)
+            except EmptyTable:
+                # 當月還沒有交易日（1/1、3/1 休市）：用上個月剛抓到的最後一天當最新觀測，
+                # 讓下面照平常的「預期日期還沒有資料」處理，而不是當成來源壞掉。
+                if not (name in INDEX and earlier):
+                    raise
+                new = earlier
             if not new:
                 raise ValueError("指定區間回空表")
             latest = max(new)
