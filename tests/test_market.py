@@ -454,3 +454,22 @@ def test_connection_broken_while_reading_is_retried(monkeypatch):
     monkeypatch.setattr(market.time, 'sleep', lambda s: None)
     monkeypatch.setattr(requests, 'get', get)
     assert market.download('https://www.tpex.org.tw/')[0] == b'{}' and len(calls) == 2
+
+
+def test_month_end_outage_is_refetched_after_the_month_turns(tmp_path):
+    """審查 2026-12-22：只抓當月指數時，12/31 抓失敗、1/4 恢復，12/31 會永遠不在日曆裡，也不算缺日。"""
+    from scripts import fetch_market as market
+    asked = []
+
+    def getter(url):
+        asked.append(url)
+        raise market.requests.ConnectionError("offline")
+
+    day = dt.date(2026, 12, 30)
+    row = dict(date=day.isoformat(), close=1, change_points=1, turnover_twd=1, source_url="x", fetched_utc="x")
+    for name in ("tw_index", "otc_index"):
+        market.save_series(tmp_path, name, {}, {day: row})
+    now = dt.datetime(2027, 1, 5, 20, tzinfo=dt.timezone(dt.timedelta(hours=8)))
+    market.daily(tmp_path, now, getter)
+    assert any("FMTQIK" in u and "202612" in u for u in asked)
+    assert any("tradingIndex" in u and "2026/12" in u for u in asked)

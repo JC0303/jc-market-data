@@ -36,6 +36,10 @@ jobs:
       - name: 逐來源涓流回補
         if: "!cancelled() && steps.fetch.outputs.status_written == 'true'"
         run: python scripts/r6_backfill.py --trickle
+      # 2026-12-22：原本要人每週記一次缺日數，20 天沒人記；改在這裡自動寫，不另開排程。
+      - name: 更新每週缺日紀錄
+        if: "!cancelled() && steps.fetch.outputs.status_written == 'true'"
+        run: python scripts/gap_log.py
       - name: 檢查公開資料並提交本次狀態
         if: "!cancelled() && (steps.fetch.outcome == 'success' || steps.fetch.outcome == 'failure')"
         env:
@@ -45,6 +49,8 @@ jobs:
           set -euo pipefail
           python scripts/check_public.py
           git add -- data/market results/r6_307_diagnosis.md
+          # 紀錄檔不見時只讓上一步變紅，不可以連帶擋住當天的市場資料。
+          if [ -f results/market_gap_weekly.csv ]; then git add -- results/market_gap_weekly.csv; fi
           if ! git diff --cached --quiet; then
             git config user.name jc-market-data-bot
             git config user.email actions@users.noreply.github.com

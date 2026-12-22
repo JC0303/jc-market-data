@@ -20,7 +20,7 @@
 | workflow | 觸發 | 產出 |
 |---|---|---|
 | `tw.yml` | 週一至五 18:05；每月 12 日 18:35；改到抓價程式時 | `data/tw/`（TWSE／TPEx 日行情與本益比、MOPS 月營收）、`freshness.csv`、`status.csv` |
-| `market.yml` | 週一至五 18:40 | `data/market/`（指數、法人、信用交易、台指期未平倉、FRED 序列）、`status.csv`、`freshness.csv` |
+| `market.yml` | 週一至五 18:40 | `data/market/`（指數、法人、信用交易、台指期未平倉、FRED 序列）、`status.csv`、`freshness.csv`；`results/market_gap_weekly.csv`（每週缺日數，2026-12-22 起自動寫） |
 | `sec.yml` | 週一 05:17；改到相關程式時 | `data/sec_revenue.csv`、`data/us/`（S&P 500／400／600、Nasdaq-100 名單） |
 | `guard.yml` | 每次 push／PR | `scripts/check_public.py` ＋ 全部測試 |
 

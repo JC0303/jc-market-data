@@ -396,10 +396,16 @@ def daily(out, now, getter=download, history_problems=None, scheduled=None):
                     retry_errors.append(f"{day}: {exc}")
         try:
             end = now.astimezone(ZoneInfo("America/New_York")).date() if name in FRED else expected
+            earlier = {}
+            if name in INDEX and old and max(old) < start:
+                # 跨月後補回上個月還沒收到的日子。指數是缺日的日曆，這裡漏掉就永遠不會被算成缺日。
+                for first, last in months(max(old), start - dt.timedelta(days=1)):
+                    earlier.update(observations(name, first, last, getter))
             new = observations(name, start, end, getter)
             if not new:
                 raise ValueError("指定區間回空表")
             latest = max(new)
+            new = {**earlier, **new}
             r.update(observed_date=latest, fetched_utc=new[latest]["fetched_utc"])
             if name in INDEX:
                 index_days[name.split("_")[0]] = latest
