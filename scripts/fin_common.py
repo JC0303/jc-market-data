@@ -274,6 +274,9 @@ def latest_row(rows, filed_period_end=None, financial=False):
     for f in ("revenue", "net_income", "diluted_shares", *INSTANT_FIELDS):
         if f in cur:
             out[f] = cur[f]
+    if use_q and "diluted_shares" not in out and ys and ys[0]["period_end"] == cur["period_end"]:
+        if "diluted_shares" in ys[0]:       # year-end quarter: only the full-year average is filed
+            out["diluted_shares"] = ys[0]["diluted_shares"]
     for f, v in cur["_prior"].items():
         out[f"{f}_prior_year"] = v
     if "revenue" in out and out.get("revenue_prior_year", 0) > 0:

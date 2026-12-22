@@ -166,3 +166,12 @@ def test_year_that_disagrees_with_its_quarters_is_flagged():
                     ((2025, 7, 1), (2025, 9, 30), 9), ((2025, 10, 1), (2025, 12, 31), 9)):
         f["Total"][(D(*a), D(*b))] = v                           # 35 against a filed year of 100
     assert "revenue_basis_conflict" in fc.latest_row(rows(f), "2026-09-30")["missing"]
+
+
+def test_year_end_quarter_uses_the_filed_full_year_share_count():
+    # The fourth quarter is a subtraction, so it has no share count of its own.
+    q = {"period_type": "Q", "period_start": "2026-07-01", "period_end": "2026-09-30", "revenue": 1, "_ttm": {}, "_prior": {}}
+    y = {**q, "period_type": "FY", "period_start": "2025-10-01", "diluted_shares": 4883}
+    assert fc.latest_row([q, y])["diluted_shares"] == 4883
+    older = {**y, "period_end": "2025-09-30"}
+    assert "diluted_shares" not in fc.latest_row([q, older])
