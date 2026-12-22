@@ -130,4 +130,5 @@ def test_no_failure_leaves_an_old_ok(tmp_path, monkeypatch, broken):
     except KeyboardInterrupt:
         pass
     row = fc.read_csv(tmp_path / "status.csv")[0]
+    assert broken != "newest archive half empty" or "20 of 40" in row["note"], row["note"]
     assert (row["result"], row["last_ok_utc"]) == ("FAIL", "last week") and not (tmp_path / "tw_latest.csv").exists()
