@@ -2,7 +2,7 @@
 
 Source: the 公開資訊觀測站 quarterly archives of all filed iXBRL reports (one ZIP per quarter,
 about 90 MB, 2,000+ companies). Each report carries this quarter, the same quarter last year,
-both year-to-date figures and the balance sheets, so six archives cover nine quarters.
+both year-to-date figures and the balance sheets, so six archives cover nine quarters. The server is slow (about four minutes per archive).
 
 Output (data/fin/): tw_periods.csv, tw_latest.csv, and the TW line of status.csv.
 All amounts are in New Taiwan dollars (reports file in thousands; the scale is applied).
@@ -145,22 +145,23 @@ def _parse_some(job):
     return out
 
 
-def download(y, q, folder):
+def download(y, q, folder, min_bytes=MIN_ZIP_BYTES, tries=4):
     path = pathlib.Path(folder) / f"tifrs-{y}Q{q}.zip"
     last = ""
-    for n in range(4):
+    for n in range(tries):
         try:
             with requests.get(URL.format(y=y, q=q), headers=HDR, timeout=60, stream=True) as r:
                 r.raise_for_status()
                 with path.open("wb") as f:
                     for chunk in r.iter_content(1 << 20):
                         f.write(chunk)
-            if path.stat().st_size >= MIN_ZIP_BYTES and zipfile.is_zipfile(path):
+            if path.stat().st_size >= min_bytes and zipfile.is_zipfile(path):
                 return path
             last = f"only {path.stat().st_size} bytes"
         except requests.RequestException as e:
             last = type(e).__name__
-        time.sleep(10 * (n + 1))
+        if n + 1 < tries:
+            time.sleep(10 * (n + 1))
     raise SourceError(f"archive {y}Q{q}: {last}")
 
 
@@ -173,6 +174,13 @@ def due_quarters(today, n):
             out.append((y, q))
         y, q = (y, q - 1) if q > 1 else (y - 1, 4)
     return out
+
+
+def early_quarter(today):
+    """The quarter after the newest due one, once it has ended: early filers are already in it."""
+    y, q = due_quarters(today, 1)[0]
+    y, q = (y, q + 1) if q < 4 else (y + 1, 1)
+    return (y, q) if quarter_end(y, q) < today else None
 
 
 def quarter_end(y, q):
@@ -233,8 +241,15 @@ def main():
             raise SourceError(f"listed-company list has only {len(universe)} names")
         store, workers = {}, os.cpu_count() or 2
         with cf.ProcessPoolExecutor(workers) as ex:
-            for y, q in due_quarters(today, N_ARCHIVES):
-                path = download(y, q, tmp)
+            early = early_quarter(today)
+            for y, q in ([early] if early else []) + due_quarters(today, N_ARCHIVES):
+                try:
+                    path = download(y, q, tmp, *((100_000, 1) if (y, q) == early else ()))
+                except SourceError as e:
+                    if (y, q) != early:
+                        raise
+                    print(f"early archive not there yet: {e}", flush=True)
+                    continue
                 members = sorted(choose(zipfile.ZipFile(path).namelist()).items())
                 for part in ex.map(_parse_some, [(path, members[i::workers * 4]) for i in range(workers * 4)]):
                     merge(store, part)

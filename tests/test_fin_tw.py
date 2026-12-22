@@ -54,6 +54,12 @@ def test_only_quarters_past_their_deadline_are_expected():
     assert tw.due_quarters(dt.date(2027, 4, 1), 2) == [(2026, 4), (2026, 3)]
 
 
+def test_early_filers_are_looked_for_only_after_the_quarter_ended():
+    assert tw.early_quarter(dt.date(2026, 12, 22)) is None
+    assert tw.early_quarter(dt.date(2027, 2, 1)) == (2026, 4)
+    assert tw.early_quarter(dt.date(2027, 4, 20)) == (2027, 1)
+
+
 def store(*reports):
     s = {}
     for r in reports:
@@ -77,7 +83,7 @@ def test_archive_failure_keeps_old_files(tmp_path, monkeypatch):
     monkeypatch.setattr(tw, "listed", lambda: {str(n): ("x", "上市") for n in range(1800)})
     (tmp_path / "tw_latest.csv").write_text("old")
 
-    def refuse(y, q, folder):
+    def refuse(y, q, folder, *a):
         raise tw.SourceError("only 240 bytes")
     monkeypatch.setattr(tw, "download", refuse)
     assert tw.main() == 1
