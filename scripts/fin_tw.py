@@ -33,6 +33,7 @@ MIN_ZIP_BYTES = 20_000_000
 MIN_COMPANIES = 1700
 MAX_SHRINK = 0.95
 MIN_CURRENT = 0.9           # share of companies that must have the newest due quarter
+RESTATED = 0.005            # a later figure this far (share of the older one) from the first one is on another basis
 MAX_SECONDS = 1500          # one archive; a server that drips bytes is cut off
 # Last day by which every company, financial holdings included, must have filed (month, day, year offset).
 DEADLINES = {1: (5, 31, 0), 2: (8, 31, 0), 3: (11, 30, 0), 4: (3, 31, 1)}
@@ -201,14 +202,18 @@ def quarter_end(y, q):
 
 
 def merge(store, parsed):
-    """Newest archive first: a figure already there (the later, possibly restated one) stays."""
+    """Newest archive first: a figure already there (the later, possibly restated one) stays. A period whose
+    later figure differs from an earlier one is noted in `revised`, so that it is never subtracted from a
+    figure that was not restated (nine months on a new basis from a full year on the old one)."""
     for code, cat, info, flows, instants in parsed:
-        c = store.setdefault(code, {"cat": cat, "info": info, "flows": {}, "instants": {}})
+        c = store.setdefault(code, {"cat": cat, "info": info, "flows": {}, "instants": {}, "revised": {}})
         for side, src in (("flows", flows), ("instants", instants)):
             for name, items in src.items():
                 into = c[side].setdefault(name, {})
                 for k, v in items.items():
-                    into.setdefault(k, v)
+                    later = into.setdefault(k, v)
+                    if side == "flows" and abs(later - v) > RESTATED * abs(v):
+                        c["revised"].setdefault(name, set()).add(k)
 
 
 def listed():
@@ -230,7 +235,8 @@ def build(store, universe, today):
                 continue                # public but not traded anywhere
             name, market = c["info"].get("CompanyChineseName", ""), "興櫃"
         head = {"ticker": code, "company_id": code, "name": name, "market": market, "currency": "TWD"}
-        rows = fc.period_rows(c["flows"], c["instants"], FLOWS, SHARES, INSTANTS, halves=market == "興櫃") if c else []
+        rows = fc.period_rows(c["flows"], c["instants"], FLOWS, SHARES, INSTANTS, halves=market == "興櫃",
+                              revised=c["revised"]) if c else []
         periods += [{**head, **r} for r in rows]
         # Emerging-market companies file half-yearly, so only Q2 and Q4 are due.
         due = expected

@@ -145,3 +145,27 @@ def test_emerging_company_with_only_a_half_year_report_is_current():
     row = tw.build(store(half(2026, "60")), {}, dt.date(2026, 12, 22))[1][0]
     assert (row["market"], row["status"], row["basis"], row["period_end"]) == ("興櫃", "OK", "H", "2026-06-30")
     assert (row["revenue"], row["revenue_prior_year"], row["revenue_ttm"]) == (60000, 40000, 120000)
+
+
+def _year_to_date(y, now, before=None, full=None):
+    """A third-quarter report (nine months, and the year before when given) or an annual report (`full`)."""
+    out = [ctx("ytd", f"{y}-01-01", f"{y}-09-30"), ctx("p", f"{y - 1}-01-01", f"{y - 1}-09-30"), ctx("fy", f"{y}-01-01", f"{y}-12-31"),
+           ctx("q", f"{y}-07-01", f"{y}-09-30")]
+    for cid, v in (("ytd", now), ("p", before), ("fy", full), ("q", now and "30")):
+        if v:
+            out += [fact("ifrs-full:ProfitLossAttributableToOwnersOfParent", cid, v), fact("ifrs-full:Revenue", cid, v)]
+    return "".join(out)
+
+
+@pytest.mark.parametrize("before, ttm", [("75", 130000), ("40", None)])
+def test_restated_nine_months_are_not_subtracted_from_the_original_full_year(before, ttm):
+    """2883 (2026-12-23): nine months of 2025 were restated in the 2026 reports, the full year was not.
+    Full year minus restated nine months gave a fourth quarter larger than the whole year."""
+    s = store(_year_to_date(2026, "105", before), _year_to_date(2025, None, full="100"), _year_to_date(2025, "75"))
+    periods, latest = tw.build(s, {"1101": ("x", "上市")}, dt.date(2026, 12, 22))
+    q4 = [r.get("net_income") for r in periods if r["period_type"] == "Q" and r["period_end"] == "2025-12-31"]
+    assert q4 == ([25000] if ttm else [])
+    row = latest[0]
+    assert row.get("net_income_ttm") == ttm
+    if not ttm:
+        assert "net_income_ttm" in row["missing"]
