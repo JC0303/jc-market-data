@@ -253,3 +253,101 @@ def test_dropped_and_dripping_connections_become_source_errors(monkeypatch):
     monkeypatch.setattr(us.time, "monotonic", lambda: next(clock))
     with pytest.raises(us.SourceError):
         us.fetch("https://x/y")
+
+
+def pq(y, q):
+    return [(f"{y}-01-01", f"{y}-03-31"), (f"{y}-04-01", f"{y}-06-30"), (f"{y}-07-01", f"{y}-09-30"),
+            (f"{y}-10-01", f"{y}-12-31")][q - 1]
+
+
+def newest(facts, sic="2834"):
+    _, rows = us.rows_from(facts, sic)
+    return fc.latest_row(rows, exempt=us.exempt_fields(sic), today=TODAY)
+
+
+def ytd_story(concept_10q, concept_10k, also=None, twin=None):
+    """Nine months of 2026, all of 2025 (10-K) and nine months of 2025 for one line."""
+    out = [f(concept_10k, "2025-01-01", "2025-12-31", 400, "K", "10-K", "2026-02-01"),
+           f(concept_10q, "2026-01-01", "2026-09-30", 330, "Q3", filed="2026-11-01"),
+           f(concept_10q, "2025-01-01", "2025-09-30", 300, "Q3", filed="2026-11-01")]
+    for n, v in ((1, 95), (2, 100), (3, 135)):
+        out.append(f(concept_10q, *pq(2026, n), v, "Q", filed="2026-11-01"))
+        if also:
+            out.append(f(also, *pq(2026, n), twin or v, "Q", filed="2026-11-01"))
+    return out
+
+
+def test_liabilities_are_assets_less_all_equity_when_no_total_is_filed():
+    end = "2026-03-31"
+    base = BASE + [f("StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", None, end, 320),
+                   f("RedeemableNoncontrollingInterestEquityCarryingAmount", None, end, 30)]
+    _, rows = us.rows_from(base)
+    assert rows[0]["total_liabilities"] == 900 - 320 - 30 and "total_liabilities" in rows[0]["derived"]
+    filed = us.rows_from(base + [f("Liabilities", None, end, 555)])[1][0]
+    assert filed["total_liabilities"] == 555 and "total_liabilities" not in filed["derived"]
+    impossible = us.rows_from(base + [f("LiabilitiesCurrent", None, end, 700)])[1][0]
+    assert "total_liabilities" not in impossible
+
+
+def test_profit_before_tax_is_kept_for_companies_without_an_operating_income_line():
+    tag = "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"
+    row = newest(BASE + ytd_story("Revenues", "Revenues") + ytd_story(tag, tag))
+    assert row["pretax_income_ttm"] == 430 and "operating_income_ttm" not in row
+
+
+def test_twelve_months_survive_a_different_tag_in_the_annual_report():
+    q, k = "RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues"
+    assert newest(ytd_story(q, k, also=k))["revenue_ttm"] == 430
+    assert "revenue_ttm" not in newest(ytd_story(q, k))                 # nothing shows they are the same line
+    assert "revenue_ttm" not in newest(ytd_story(q, k, also=k, twin=1))   # they are not
+
+
+def test_narrow_capital_spending_tag_counts_only_when_it_is_the_only_one():
+    other, soft = "PaymentsToAcquireOtherPropertyPlantAndEquipment", "PaymentsToDevelopSoftware"
+    base = BASE + ytd_story("Revenues", "Revenues") + ytd_story(other, other)
+    assert newest(base)["capex_ttm"] == 430
+    assert "capex_ttm" not in newest(base + ytd_story(soft, soft))
+    assert "capex_ttm" not in newest(base, sic="6798")
+
+
+def test_rows_from_before_a_stock_split_are_marked():
+    sh, eps = "WeightedAverageNumberOfDilutedSharesOutstanding", "EarningsPerShareDiluted"
+    facts = []
+    for (s, e), n, x, day in ((pq(2026, 3), 750, 4, "2026-11-01"), (pq(2026, 2), 770, 4, "2026-11-01"),
+                              (pq(2024, 3), 34, 90, "2024-11-01"), (pq(2024, 2), 35, 88, "2024-11-01")):
+        facts += [f("Revenues", s, e, 9000, filed=day), f("NetIncomeLoss", s, e, 3000, filed=day),
+                  f(sh, s, e, n, filed=day, unit="shares"), f(eps, s, e, x, filed=day, unit="USD/shares")]
+    marks = [r.get("shares_vs_newest") for r in us.rows_from(facts)[1]]
+    assert marks == [None, None, 22.65, 22.65]
+
+
+def test_liabilities_stay_blank_when_the_equity_tag_holds_only_the_minority_share():
+    facts = BASE + [f("StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", None, "2026-03-31", -20)]
+    assert "total_liabilities" not in us.rows_from(facts)[1][0]
+
+
+def test_temporary_equity_that_includes_the_minority_is_not_subtracted_twice():
+    facts = BASE + [
+        f("TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests", None, "2026-03-31", 100),
+        f("RedeemableNoncontrollingInterestEquityCarryingAmount", None, "2026-03-31", 60)]
+    assert us.rows_from(facts)[1][0]["total_liabilities"] == 900 - 300 - 100
+
+
+def test_interest_filed_with_both_signs_is_not_added_up():
+    base = BASE + ytd_story("Revenues", "Revenues")
+    good = ytd_story("InterestExpense", "InterestExpense")
+    assert newest(base + good)["interest_expense_ttm"] == 430
+    flipped = [x if x[6] != "10-K" else x[:4] + (-x[4],) + x[5:] for x in good]
+    assert "interest_expense_ttm" not in newest(base + flipped)
+
+
+def test_another_tag_does_not_undo_the_restatement_guard():
+    y, n = ("2025-01-01", "2025-12-31"), ("2025-01-01", "2025-09-30")
+    facts = BASE + ytd_story("NetIncomeLoss", "NetIncomeLoss", also="ProfitLoss")
+    facts += [f("NetIncomeLoss", *y, 200, "K2", "10-K/A", "2026-12-01"),
+              f("ProfitLoss", *n, 700, "Q9", filed="2025-11-01"), f("ProfitLoss", *n, 300, "Q3", filed="2026-11-01")]
+    assert "net_income_ttm" not in newest(facts)
+
+
+def test_calculated_liabilities_are_named_in_the_latest_row():
+    assert newest(BASE)["derived"] == "total_liabilities"

@@ -68,7 +68,23 @@ FLOWS = {
     "capex": [["PaymentsToAcquirePropertyPlantAndEquipment"], ["PaymentsToAcquireProductiveAssets"],
               ["PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"]],
     "share_based_comp": [["ShareBasedCompensation"], ["AdjustmentsForSharebasedPayments"]],
+    # Profit before income tax. Many companies (Lilly, J&J, Merck, IBM) publish no operating income line.
+    "pretax_income": [["IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"],
+                      ["IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments"],
+                      ["ProfitLossBeforeTax"]],
 }
+# Tags that mean all capital spending for some companies (Lilly, Verizon) and only a part for others:
+# used only when a company files no other tag for buying property, software or oil and gas assets.
+CAPEX_ALONE = ["PaymentsToAcquireOtherPropertyPlantAndEquipment", "PaymentsToAcquireOtherProductiveAssets",
+               "PaymentsForCapitalImprovements"]
+CAPEX_RIVALS = CAPEX_ALONE + [
+    "PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets",
+    "PaymentsForProceedsFromProductiveAssets", "PaymentsForProceedsFromPropertyPlantAndEquipment",
+    "PaymentsToAcquireMachineryAndEquipment", "PaymentsForFlightEquipment", "PaymentsToAcquireBuildings",
+    "PaymentsToDevelopSoftware", "PaymentsToAcquireSoftware", "PaymentsForSoftware",
+    "PaymentsToExploreAndDevelopOilAndGasProperties", "PaymentsToAcquireOilAndGasProperty",
+    "PaymentsToAcquireOilAndGasPropertyAndEquipment", "PaymentsToAcquireRealEstate",
+    "PaymentsToAcquireEquipmentOnLease", "PaymentsToAcquireAndDevelopRealEstate"]
 # Lenders (SIC 60xx, 61xx): the customer-contract tags are only their fee income.
 LENDER_FLOWS = {**FLOWS, "revenue": [["Revenues"], ["RevenuesNetOfInterestExpense"], ["Revenue"]]}
 SHARES = {
@@ -94,7 +110,16 @@ INSTANTS = {
     "current_assets": one("AssetsCurrent", "CurrentAssets"),
     "current_liabilities": one("LiabilitiesCurrent", "CurrentLiabilities"),
     "total_assets": one("Assets"),
-    "total_liabilities": one("Liabilities"),
+    # Half of the large companies print no total: it is total assets less all equity, both filed.
+    "total_liabilities": [[(["Liabilities"], True)]] + [
+        [(["Assets"], True), ([eq], True), (nci, False), *between]
+        for eq, nci in (("-StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", []),
+                        ("-StockholdersEquity", ["-MinorityInterest"]))
+        for between in ([(["-TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests"], True)],
+                        [(["-TemporaryEquityCarryingAmountAttributableToParent"], False),
+                         (["-RedeemableNoncontrollingInterestEquityCarryingAmount",
+                           "-RedeemableNoncontrollingInterestEquityCommonCarryingAmount",
+                           "-RedeemableNoncontrollingInterestEquityFairValue"], False)])],
     "equity": one("StockholdersEquity", "EquityAttributableToOwnersOfParent",
                   "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "Equity"),
     "debt_current": [
@@ -107,9 +132,10 @@ INSTANTS = {
                            "LongtermBorrowings", "NoncurrentPortionOfNoncurrentBorrowings"),
     "long_term_debt_total": one("LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"),
 }
-FLOW_NAMES = {c for g in FLOWS.values() for x in g for c in x} | {c for x in SHARES.values() for c in x}
+FLOW_NAMES = {c for g in FLOWS.values() for x in g for c in x} | {c for x in SHARES.values() for c in x} | \
+    set(CAPEX_RIVALS)
 SHARE_NAMES = {c for x in SHARES.values() for c in x}
-INSTANT_NAMES = {c for alts in INSTANTS.values() for parts in alts for names, _ in parts for c in names}
+INSTANT_NAMES = {c.lstrip("-") for alts in INSTANTS.values() for parts in alts for names, _ in parts for c in names}
 MONEY = FLOW_NAMES | INSTANT_NAMES
 
 
@@ -246,8 +272,21 @@ def rows_from(facts, sic=""):
                 year_ends.add(e)
         elif not s and c in INSTANT_NAMES:
             instants.setdefault(c, {})[e] = val
-    return cur, fc.period_rows(flows, instants, LENDER_FLOWS if sic[:2] in ("60", "61") else FLOWS,
-                               SHARES, INSTANTS, year_ends=year_ends, revised=revised)
+    lines = LENDER_FLOWS if sic[:2] in ("60", "61") else FLOWS
+    only = fc.only_line(CAPEX_ALONE, CAPEX_RIVALS, flows)
+    # For property and hotel companies improvements are only a part of what they buy.
+    if only and sic[:1] != "6" and sic != "7011":
+        lines = {**lines, "capex": lines["capex"] + [[only]]}
+    rows = fc.period_rows(flows, instants, lines, SHARES, INSTANTS, year_ends=year_ends, revised=revised)
+    for r in rows:      # some companies file only the minority's share under the "all equity" tag
+        e = dt.date.fromisoformat(r["period_end"])
+        whole, parent = (instants.get(c, {}).get(e) for c in (
+            "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "StockholdersEquity"))
+        parts = r["derived"].split("/")
+        if "total_liabilities" in parts and None not in (whole, parent) and whole < parent - 0.02 * r["total_assets"]:
+            del r["total_liabilities"]
+            r["derived"] = "/".join(p for p in parts if p != "total_liabilities")
+    return cur, rows
 
 
 def periodic(sub, today=None):

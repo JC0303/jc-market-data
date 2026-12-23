@@ -16,18 +16,20 @@ QUARTER_DAYS = (75, 125)   # 12, 13, 14 and 16 week quarters
 YEAR_DAYS = (350, 380)     # 52/53 week fiscal years included
 
 FLOW_FIELDS = ["revenue", "cost_of_revenue", "gross_profit", "operating_income", "interest_expense",
-               "net_income", "operating_cash_flow", "capex", "share_based_comp"]
+               "net_income", "operating_cash_flow", "capex", "share_based_comp", "pretax_income"]
 SHARE_FIELDS = ["eps_diluted", "diluted_shares"]   # filed values only, never subtracted
 INSTANT_FIELDS = ["cash", "receivables", "inventory", "payables", "current_assets", "current_liabilities",
                   "total_assets", "total_liabilities", "equity", "debt_current", "debt_noncurrent",
                   "long_term_debt_total"]
 PERIOD_COLUMNS = ["ticker", "company_id", "name", "period_type", "period_start", "period_end", "currency",
-                  *FLOW_FIELDS, *SHARE_FIELDS, *INSTANT_FIELDS, "revenue_concept", "derived"]
-TTM_FIELDS = ["revenue", "operating_income", "net_income", "operating_cash_flow", "capex", "share_based_comp"]
+                  *FLOW_FIELDS, *SHARE_FIELDS, *INSTANT_FIELDS, "revenue_concept", "derived",
+                  "shares_vs_newest"]
+TTM_FIELDS = ["revenue", "operating_income", "net_income", "operating_cash_flow", "capex", "share_based_comp",
+              "interest_expense", "pretax_income"]
 LATEST_COLUMNS = ["ticker", "company_id", "name", "market", "currency", "basis", "period_end", "filed_period_end",
                   "status", "revenue", "revenue_prior_year", "revenue_yoy_pct", "net_income",
                   "net_income_prior_year", *[f"{f}_ttm" for f in TTM_FIELDS], "free_cash_flow_ttm",
-                  *INSTANT_FIELDS, "diluted_shares", "missing"]
+                  *INSTANT_FIELDS, "diluted_shares", "missing", "derived"]
 # The figures a reader most often relies on; a blank one is named in the `missing` column.
 REQUIRED = ["revenue", "revenue_ttm", "net_income", "net_income_ttm", "operating_cash_flow_ttm", "total_assets",
             "equity"]
@@ -170,6 +172,55 @@ def partial(series, group, c, end):
     return False
 
 
+def same_line(c, group, flows, end, revised):
+    """(facts of `c`, its restated periods), completed with those of other tags the company used for the
+    very same line: in at least two periods filed under both tags (one of them recent) the figures are
+    identical, and they never differ. Companies often tag the 10-K and the 10-Q differently."""
+    own, marks = flows.get(c, {}), set(revised.get(c, ()))
+    out = dict(own)
+    for other in group:
+        theirs = flows.get(other, {})
+        both = [k for k in theirs if k in own]
+        if (other != c and len(both) >= 2 and max(k[1] for k in both) >= end - dt.timedelta(days=400)
+                and all(theirs[k] == own[k] for k in both)):
+            for k, v in theirs.items():
+                if k not in out:
+                    out[k] = v
+                    if k in revised.get(other, ()):
+                        marks.add(k)
+                elif out[k] != v:
+                    return own, revised.get(c, set())       # two tags disagree on a period: trust neither
+    return out, marks
+
+
+def mixed_sign(facts, end):
+    """An expense filed as a negative number somewhere in the last two years: the company flips the sign
+    between reports (or nets income against it), so its periods cannot be added up."""
+    return any(v < 0 and 0 <= (end - k[1]).days <= 750 for k, v in facts.items())
+
+
+def only_line(alone, rivals, flows):
+    """A tag that usually covers only part of a line (`alone`) stands for the whole line when it is the
+    single tag of its kind (`rivals`) the company filed in its last 400 days. Else None."""
+    ends = [k[1] for c in rivals for k in flows.get(c, {})]
+    recent = {c for c in rivals if any((max(ends) - k[1]).days <= 400 for k in flows.get(c, {}))}
+    return next((c for c in alone if recent == {c}), None)
+
+
+def share_steps(rows):
+    """Marks rows whose share count is on another basis than the newest row (a stock split, or a very
+    large issue or cancellation): `shares_vs_newest` = how many of today's shares one old share is.
+    Per-share figures of those rows must not be compared with the newest ones. Nothing is restated."""
+    have = sorted((r for r in rows if r.get("diluted_shares")), key=lambda r: r["period_end"], reverse=True)
+    step = 1.0
+    for new, old in zip(have, have[1:]):
+        jump = new["diluted_shares"] / old["diluted_shares"]
+        if not 1 / 1.45 < jump < 1.45:
+            step *= jump
+        if not 1 / 1.45 < step < 1.45:
+            old["shares_vs_newest"] = round(step, 2)
+
+
 def usable_groups(groups, flows, end):
     """The first group the company filed anything for at `end`, and nothing after it. When profit for
     owners was filed but could not be worked out for this period, the answer is a blank, not the
@@ -206,7 +257,9 @@ def instant_value(instants, rule, end):
     for parts in rule:
         total, seen, used = 0, 0, []
         for concepts, needed in parts:
-            v = next((instants[c][end] for c in concepts if c in instants and end in instants[c]), None)
+            # A name that starts with "-" is subtracted (total liabilities = assets - all equity).
+            v = next((-instants[c[1:]][end] if c[0] == "-" else instants[c][end] for c in concepts
+                      if end in instants.get(c.lstrip("-"), {})), None)
             if v is None and needed:
                 seen = -1
                 break
@@ -276,6 +329,9 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
                     r[f] = v
                     if summed:
                         derived.append(f)
+            if "total_liabilities" in derived and r["total_liabilities"] < r.get("current_liabilities", 0):
+                del r["total_liabilities"]      # the subtraction cannot be right
+                derived.remove("total_liabilities")
             r["derived"] = "/".join(derived)
             if end == max(ends):     # only the newest row feeds the summary
                 r["_ttm"], r["_prior"] = {}, {}
@@ -286,6 +342,13 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
                     else:
                         groups = usable_groups(groups, filed, end)
                     c, got = pick(t_all, groups, end)
+                    if not got:     # the 10-K may carry another tag for the same line than the 10-Q
+                        c = r.get("revenue_concept") if f == "revenue" else pick(series, groups, end)[0]
+                        if c in flows:
+                            group = [x for g in flow_map[f] for x in g]
+                            got = ttm_of(*same_line(c, group, flows, end, revised)).get(end)
+                    if f == "interest_expense" and got and mixed_sign(flows[c], end):
+                        got = None
                     if got:
                         r["_ttm"][f] = got[1]
                 for f in ("revenue", "net_income"):
@@ -302,6 +365,7 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
                         if None not in vals:
                             r[key]["revenue"] = sum(vals)
             rows.append(r)
+    share_steps(rows)
     return rows
 
 
@@ -334,6 +398,7 @@ def latest_row(rows, filed_period_end=None, exempt=(), today=None):
     for f in ("revenue", "net_income", "diluted_shares", *INSTANT_FIELDS):
         if f in cur:
             out[f] = cur[f]
+    out["derived"] = "/".join(f for f in cur.get("derived", "").split("/") if f in INSTANT_FIELDS)
     if use_q and "diluted_shares" not in out and ys and ys[0]["period_end"] == cur["period_end"]:
         if "diluted_shares" in ys[0]:       # year-end quarter: only the full-year average is filed
             out["diluted_shares"] = ys[0]["diluted_shares"]
