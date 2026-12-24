@@ -11,6 +11,10 @@ import csv
 import datetime as dt
 import os
 import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import fin_split  # noqa: E402
 
 QUARTER_DAYS = (75, 125)   # 12, 13, 14 and 16 week quarters
 YEAR_DAYS = (350, 380)     # 52/53 week fiscal years included
@@ -23,13 +27,14 @@ INSTANT_FIELDS = ["cash", "receivables", "inventory", "payables", "current_asset
                   "long_term_debt_total"]
 PERIOD_COLUMNS = ["ticker", "company_id", "name", "period_type", "period_start", "period_end", "currency",
                   *FLOW_FIELDS, *SHARE_FIELDS, *INSTANT_FIELDS, "revenue_concept", "derived",
-                  "shares_vs_newest"]
+                  "shares_vs_newest", "split_factor", "eps_diluted_adj", "diluted_shares_adj"]
 TTM_FIELDS = ["revenue", "operating_income", "net_income", "operating_cash_flow", "capex", "share_based_comp",
               "interest_expense", "pretax_income"]
 LATEST_COLUMNS = ["ticker", "company_id", "name", "market", "currency", "basis", "period_end", "filed_period_end",
                   "status", "revenue", "revenue_prior_year", "revenue_yoy_pct", "net_income",
                   "net_income_prior_year", *[f"{f}_ttm" for f in TTM_FIELDS], "free_cash_flow_ttm",
-                  *INSTANT_FIELDS, "diluted_shares", "missing", "derived"]
+                  *INSTANT_FIELDS, "diluted_shares", "missing", "derived",
+                  "debt_status", "debt_at_least", "debt_note"]
 # The figures a reader most often relies on; a blank one is named in the `missing` column.
 REQUIRED = ["revenue", "revenue_ttm", "net_income", "net_income_ttm", "operating_cash_flow_ttm", "total_assets",
             "equity"]
@@ -62,7 +67,8 @@ def comparable(a, b, facts, revised):
 
 def drop_mislabelled(facts):
     """Filers sometimes attach a value to the wrong period or scale. Left out: a quarter equal to the
-    full year that ends the same day, and a year 500 times off from its own four quarters."""
+    full year that ends the same day, a year 500 times off from its own four quarters, and quarters
+    filed in thousands."""
     out = dict(facts)
     for (s, e), v in facts.items():
         if is_year((s, e)):
@@ -73,6 +79,13 @@ def drop_mislabelled(facts):
             total = sum(abs(facts[k]) for k in inside)
             if v and total and (total > 500 * abs(v) or (len(inside) >= 3 and abs(v) > 500 * total)):
                 out.pop((s, e), None)
+            # Plexus files some quarters in thousands: times 1,000 they add up to the full year exactly.
+            small = [k for k in inside if facts[k] and abs(v) > 1000 * abs(facts[k])]
+            if len(inside) == 4 and small:
+                whole = sum(facts[k] * (1000 if k in small else 1) for k in inside)
+                if abs(whole / v - 1) < 0.001:
+                    for k in small:
+                        out.pop(k, None)
     return out
 
 
@@ -272,7 +285,7 @@ def instant_value(instants, rule, end):
 
 
 def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9, n_years=4, year_ends=None,
-                revised=None, halves=False):
+                revised=None, halves=False, share_source=None):
     """Newest-first rows of one company: quarters (Q), half years (H, only when `halves`), fiscal years (FY)."""
     concepts = {c for groups in flow_map.values() for g in groups for c in g}
     filed = flows
@@ -282,7 +295,7 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
     y_all = {c: years_of(flows[c]) for c in concepts if c in flows}
     t_all = {c: ttm_of(flows[c], revised.get(c, frozenset())) for c in concepts if c in flows}
     h_all = {c: halves_of(flows[c]) for c in concepts if c in flows} if halves else {}
-    rows = []
+    rows, picked = [], {}
     prefer = None       # revenue concept of the newest period
     for kind, series, limit in (("Q", q_all, n_quarters), ("H", h_all, 2), ("FY", y_all, n_years)):
         anchors = [c for f in ("revenue", "net_income", "operating_cash_flow") for g in flow_map[f] for c in g]
@@ -317,9 +330,10 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
             test = {"Q": is_quarter, "H": is_half, "FY": is_year}[kind]
             for f in SHARE_FIELDS:
                 for c in share_map[f]:
-                    v = next((v for k, v in flows.get(c, {}).items() if k[1] == end and test(k)), None)
-                    if v is not None:
-                        r[f] = v
+                    k = next((k for k in flows.get(c, {}) if k[1] == end and test(k)), None)
+                    if k is not None:
+                        r[f] = flows[c][k]
+                        picked[len(rows), f] = share_source and share_source["filing"].get((c, k))
                         break
             if not share_count_plausible(r.get("diluted_shares"), r.get("eps_diluted"), r.get("net_income")):
                 del r["diluted_shares"]
@@ -366,6 +380,8 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
                             r[key]["revenue"] = sum(vals)
             rows.append(r)
     share_steps(rows)
+    if share_source:
+        fin_split.add_adjusted(rows, picked, share_source["factors"])
     return rows
 
 
@@ -383,7 +399,32 @@ def basis_conflict(qs, ys):
     return False
 
 
-def latest_row(rows, filed_period_end=None, exempt=(), today=None):
+def debt_view(row, exempt=(), other=None):
+    """(debt_status, debt_at_least, debt_note). A blank debt cell means no filed figure was found, never
+    zero, so the word UNKNOWN stands where a reader would otherwise take a blank for nothing.
+    `other`: (tag, value) of another debt tag on the same balance sheet; it may be only a part."""
+    cur, non, total = (row.get(f) for f in ("debt_current", "debt_noncurrent", "long_term_debt_total"))
+    known = [v for v in ((cur or 0) + (non or 0) if (cur, non) != (None, None) else None, total) if v is not None]
+    if "debt_noncurrent" in exempt:         # deposits and policies are not in these fields
+        return "FINANCIAL", max(known) if known else "UNKNOWN", "bank or insurer: not comparable with other companies"
+    if cur is not None and non is not None and not (other and other[1] > 1.5 * max(known)):
+        return "FILED", max(known), ""
+    if known and other and other[1] > max(known):
+        known, note = [other[1]], f"from {other[0]}"
+    elif known and max(known) > 0:
+        note = "no figure for debt due within a year" if cur is None else "no figure for long-term debt"
+    elif other:
+        known, note = [other[1]], f"from {other[0]}"
+    elif known:
+        return "UNKNOWN", "UNKNOWN", "one debt line is zero, the other was not found"
+    elif (row.get("interest_expense_ttm") or 0) > 0:
+        return "UNKNOWN", "UNKNOWN", "pays interest, so it has debt that is not in these fields"
+    else:
+        return "UNKNOWN", "UNKNOWN", "no debt figure found; this does not prove there is none"
+    return "PARTIAL", max(known), note
+
+
+def latest_row(rows, filed_period_end=None, exempt=(), today=None, other_debt=None):
     """One summary row. Uses quarters when they are the newest thing filed, else the fiscal year.
     `exempt`: fields this kind of company does not report, so a blank is not a gap."""
     qs = [r for r in rows if r["period_type"] == "Q"]
@@ -428,6 +469,8 @@ def latest_row(rows, filed_period_end=None, exempt=(), today=None):
             out["status"] = "LATE"
     else:
         out["status"] = "UNKNOWN"
+    other = (other_debt or {}).get(cur["period_end"])
+    out["debt_status"], out["debt_at_least"], out["debt_note"] = debt_view(out, exempt, other)
     return out
 
 

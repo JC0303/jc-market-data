@@ -25,6 +25,7 @@ import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import fin_common as fc  # noqa: E402
+import fin_split  # noqa: E402
 
 UA = os.environ.get("SEC_UA", "").strip()
 if "@" not in UA:
@@ -132,10 +133,21 @@ INSTANTS = {
                            "LongtermBorrowings", "NoncurrentPortionOfNoncurrentBorrowings"),
     "long_term_debt_total": one("LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"),
 }
+# Other tags for borrowings. Companies that use one of these for the balance sheet line (Oracle) may file
+# further parts elsewhere, so the largest is only a floor and never fills a debt column.
+OTHER_DEBT = ["DebtLongtermAndShorttermCombinedAmount", "LongTermNotesAndLoans", "LongTermNotesPayable", "NotesPayable",
+              "SeniorLongTermNotes", "SeniorNotes", "SeniorNotesNoncurrent", "UnsecuredDebt", "UnsecuredLongTermDebt",
+              "SecuredDebt", "SecuredLongTermDebt", "ConvertibleDebt", "ConvertibleDebtNoncurrent",
+              "ConvertibleNotesPayable", "ConvertibleLongTermNotesPayable", "ConvertibleNotesPayableNoncurrent",
+              "LongTermLineOfCredit", "LineOfCredit", "LoansPayable", "LongTermLoansPayable",
+              "OtherLongTermDebtNoncurrent", "LongTermCommercialPaperNoncurrent", "NotesPayableCurrent",
+              "ConvertibleDebtCurrent", "ConvertibleNotesPayableCurrent", "ShortTermBorrowings", "CommercialPaper",
+              "LongTermDebtCurrent"]
 FLOW_NAMES = {c for g in FLOWS.values() for x in g for c in x} | {c for x in SHARES.values() for c in x} | \
     set(CAPEX_RIVALS)
 SHARE_NAMES = {c for x in SHARES.values() for c in x}
-INSTANT_NAMES = {c.lstrip("-") for alts in INSTANTS.values() for parts in alts for names, _ in parts for c in names}
+INSTANT_NAMES = {c.lstrip("-") for alts in INSTANTS.values() for parts in alts for names, _ in parts for c in names} | \
+    set(OTHER_DEBT)
 MONEY = FLOW_NAMES | INSTANT_NAMES
 
 
@@ -245,6 +257,7 @@ def rows_from(facts, sic=""):
     if not cur:
         return None, []
     flows, instants, year_ends, revised = {}, {}, set(), {}
+    source = {}         # (per-share concept, period) -> the filing its figure was taken from
     places = {}         # (accession, concept, value) -> the periods that filing gave it for
     for c, unit, start, end, val, accn, *_ in facts:
         if start and val:
@@ -268,6 +281,8 @@ def rows_from(facts, sic=""):
                     continue    # not a restatement: the filing tagged another period's figure here too
                 revised.setdefault(c, set()).add((s, e))
             flows[c][(s, e)] = val
+            if c in SHARE_NAMES:
+                source[c, (s, e)] = accn
             if form in ANNUAL and fc.is_year((s, e)):
                 year_ends.add(e)
         elif not s and c in INSTANT_NAMES:
@@ -277,7 +292,10 @@ def rows_from(facts, sic=""):
     # For property and hotel companies improvements are only a part of what they buy.
     if only and sic[:1] != "6" and sic != "7011":
         lines = {**lines, "capex": lines["capex"] + [[only]]}
-    rows = fc.period_rows(flows, instants, lines, SHARES, INSTANTS, year_ends=year_ends, revised=revised)
+    own = [d for d in facts if d[1] in (f"{cur}/shares", "shares")]
+    factors = fin_split.share_factors(own, SHARES["diluted_shares"], SHARES["eps_diluted"])
+    rows = fc.period_rows(flows, instants, lines, SHARES, INSTANTS, year_ends=year_ends, revised=revised,
+                          share_source={"filing": source, "factors": factors})
     for r in rows:      # some companies file only the minority's share under the "all equity" tag
         e = dt.date.fromisoformat(r["period_end"])
         whole, parent = (instants.get(c, {}).get(e) for c in (
@@ -287,6 +305,20 @@ def rows_from(facts, sic=""):
             del r["total_liabilities"]
             r["derived"] = "/".join(p for p in parts if p != "total_liabilities")
     return cur, rows
+
+
+def other_debt(facts, currency):
+    """{balance sheet date: (tag, value)}: the largest figure under the other borrowing tags."""
+    held = {}
+    for c, unit, start, end, val, accn, form, filed in sorted(facts, key=lambda d: (d[7], d[5])):
+        if c in OTHER_DEBT and unit == currency and not start and end <= filed:
+            held.setdefault(end, {})[c] = val
+    out = {}
+    for end, tags in held.items():
+        best = max(tags, key=tags.get)
+        if tags[best] > 0:
+            out[end] = (best, tags[best])
+    return out
 
 
 def periodic(sub, today=None):
@@ -393,9 +425,11 @@ def build(by_cik, results, today, fetch_direct=direct, members=frozenset(), max_
         names = sorted(by_cik[cik])
         head = {"ticker": names[0][0], "company_id": cik, "name": names[0][1], "currency": cur or ""}
         periods += [{**head, **r} for r in rows]
-        row = fc.latest_row(rows, filed[0][2] if filed else None, exempt=exempt_fields(sic), today=today)
+        row = fc.latest_row(rows, filed[0][2] if filed else None, exempt=exempt_fields(sic), today=today,
+                            other_debt=other_debt(facts, cur))
         if row is None:
-            row = {"status": "NO_DATA", "filed_period_end": filed[0][2] if filed else "",
+            row = {"debt_status": "UNKNOWN", "debt_at_least": "UNKNOWN", "debt_note": "no statements",
+                   "status": "NO_DATA", "filed_period_end": filed[0][2] if filed else "",
                    "missing": "no 10-K/10-Q/20-F/40-F on file" if not filed else "report filed without usable XBRL"}
         for t, n, ex in names:
             latest.append({**head, **row, "ticker": t, "name": n, "market": ex})

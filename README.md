@@ -5,6 +5,7 @@ Public copies of official market data, refreshed by GitHub Actions:
 - `data/tw/` — TWSE / TPEx daily quotes and P/E, MOPS monthly revenue (weekdays, 18:05 Taipei). `freshness.csv` says whether each day's files are current.
 - `data/fin/` — full statements (income, balance sheet, cash flow) of every listed Taiwan and US company (Mondays; see below).
 - `data/sec_revenue.csv` — latest-quarter revenue and net income from the SEC XBRL frames API (Mondays).
+  Since 2026-12-24 `revenue` is the company's whole revenue or the company is left out: the largest revenue tag that can be compared with last year; for banks net interest plus other income. Companies the frames API leaves out, or shows only in part, are taken from `data/fin/us_periods.csv` of the previous weekly run (`revenue_concept` ends with `(full statements)`).
 
 Only public market data lives here. `scripts/check_public.py` runs before every commit and blocks anything else, including any API key, token or password (`scripts/secret_scan.py`, added 2026-11-28).
 
@@ -62,6 +63,8 @@ GitHub Actions 每週一至五台北 18:40 排程更新 `data/market/`。每列�
   - `capex`：公司只申報一種資本支出科目時才採用較窄的科目（禮來、Verizon）；同時申報好幾種的（石油公司、航空公司等）仍空白，因為加起來可能重複或漏算。採較窄科目的公司可能另有軟體等支出沒算到，自由現金流可能偏高，要據以行動前核對財報。
   - 近十二個月合計：年報和季報用不同標籤申報同一行時，至少兩期數字完全相同、而且從來沒有不一致，才接起來。
 - `shares_vs_newest`（在 periods 檔）：有數字代表那一列的每股盈餘與股數和最新一期**不是同一個基準**（股票分割，或大量增發、註銷），例如 BKNG 24.33 是 25 比 1 分割加上買回。數字是股數變動的倍數，不一定全是分割。這些列的每股數字不可直接和最新一期比較；這裡只標示、不換算。**空白不代表基準一定相同**：單次變動小於 1.45 倍（例如 5 比 4 分割）或股數空白的列不會標示。
+- `split_factor`、`eps_diluted_adj`、`diluted_shares_adj`（在 us_periods.csv，2026-12-24 起）：**跨期比較每股盈餘或股數時用 `_adj` 這兩欄**，它們已換成和公司最新一份財報同一個股數基準。`split_factor`＝那一列的 1 股等於現在的幾股（1＝沒有分割要換算，10＝1 拆 10，0.05＝20 併 1）。換算倍數只取自公司自己的申報：同一期間在分割前後各申報一次，兩個數字相除。**`_adj` 空白＝量不到**：沒有這一期的股數與每股盈餘，或申報裡看不出兩期是不是同一個基準（例如配股 10%、兩次分割分不開），這時不可拿原始數字和最新一期比。最新一份財報之後才分割的，這裡還看不到，今天的股價可能已是另一個基準。台股沒有做這個換算，三欄一律空白。
+- `debt_status`、`debt_at_least`、`debt_note`（在 latest 檔，2026-12-24 起）：**看負債先看這三欄。** `FILED`＝一年內到期與長期兩個數字都有申報；`PARTIAL`＝只找到一部分，`debt_at_least` 是「至少這麼多」，不是總額；`UNKNOWN`＝找不到負債數字，**不是零負債**，`debt_at_least` 直接寫 UNKNOWN（不留空白，避免被當成 0）；`FINANCIAL`＝銀行保險，不和一般公司比。`debt_note` 寫缺哪一塊，或數字取自哪個其他標籤。
 - `long_term_debt_total` 照公司的標籤放，少數公司（例如 ADBE）填的數字其實不含一年內到期的部分，跨公司比負債前要核對財報。
 - 財報新聞稿已出、10-Q／10-K 還沒送件的公司（例如 12 月中的 ADBE）在這裡仍是上一季，`status` 會是 OK，因為這裡以正式送件為準。
 - 公司事後重編（賣掉事業、合併、換會計準則；台股 2026-12-23 起也檢查，差 0.5% 以上才算重編）而兩期基礎不同時，不相減，留空白；`missing` 出現 `revenue_basis_conflict` 表示全年與四季加總對不起來（多半是賣掉或分割事業），這時近十二個月營收、營業利益留空白，也不可直接比歷史。公司換了申報主體（例如改成新控股公司）時，舊主體的歷史不會接上，近十二個月合計是空白。

@@ -170,6 +170,8 @@ def fiscal_q4_in(facts_fn, concept, y, q, positive=True):
                 mid = start + dt.timedelta(days=days // 2)
                 if 80 <= days <= 120 and (fy["val"] - total > 0 or not positive):
                     val = fy["val"] - total
+                    if abs(val) > 200 * abs(total) > 0:
+                        val = None      # quarters filed in thousands, the year in dollars (Plexus)
             else:
                 mid = end - dt.timedelta(days=Q4_HALF_DAYS)
             if lo <= mid <= hi:
@@ -205,6 +207,151 @@ def add_fiscal_q4(facts_fn, chosen, cur, prev):
 def with_fiscal_q4(facts_fn, concept, y, q, positive=True):
     """cik -> value of quarter y/q: the quarterly frame first, else FY minus Q1-Q3."""
     return {**derive_fiscal_q4(facts_fn, concept, y, q, positive), **frame(concept, f"CY{y}Q{q}")}
+
+
+# Full-power review 2026-12-23: the first tag found was kept although it was often only a part of the
+# company's sales (Western Alliance: 51 million of customer fees shown, 990 million of revenue).
+TOTALS = ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet",
+          "RevenuesNetOfInterestExpense", "RegulatedAndUnregulatedOperatingRevenue"]
+BANK_TOTALS = ["Revenues", "RevenuesNetOfInterestExpense"]      # a bank's customer contracts are only fees
+BANK_PARTS = ["InterestIncomeExpenseNet", "NoninterestIncome"]
+GROSS_INTEREST = "InterestAndDividendIncomeOperating"
+INCLUDING_TAX = "RevenueFromContractWithCustomerIncludingAssessedTax"
+FROM_STATEMENTS = " (full statements)"
+MIN_STATEMENTS = 500    # companies with this quarter in the full statements; fewer means a broken file
+FAR = 3                 # net and gross revenue of a lender differ, but never by this much
+PART = 1.05             # a figure this much smaller than another one for the same quarter is only a part
+MAX_STATEMENT_AGE = 16  # days: one failed weekly run is bridged, the figures are for a fixed quarter
+
+
+def full_total(cur, prev):
+    """One company's whole revenue: (label, this year, last year), "part" when only a part of it can be
+    compared with last year, or None when none of these tags was filed. cur/prev: {tag: value}."""
+    if all(c in cur for c in BANK_PARTS):
+        now = sum(cur[c] for c in BANK_PARTS)
+        then = sum(prev[c] for c in BANK_PARTS) if all(c in prev for c in BANK_PARTS) else None
+        whole = [c for c in BANK_TOTALS if c in cur and c in prev and cur[c] * PART >= now
+                 and (then is None or prev[c] * PART >= then)]
+        if whole:
+            best = max(whole, key=cur.get)
+            return best, cur[best], prev[best]
+        beyond = max([cur.get(c, 0) for c in TOTALS] + [0]) > FAR * now or (
+            then is not None and max([prev.get(c, 0) for c in TOTALS] + [0]) > FAR * then)
+        return "part" if then is None or beyond else ("+".join(BANK_PARTS), now, then)
+    have = [c for c in TOTALS if c in cur]
+    if not have:
+        # Interest alone leaves out a lender's fees. (Contract revenue including tax is handled by the caller.)
+        return "part" if GROSS_INTEREST in cur and INCLUDING_TAX not in cur else None
+    best = max(have, key=cur.get)
+    if cur.get(GROSS_INTEREST, 0) > (FAR if best in BANK_TOTALS else PART) * cur[best]:
+        return "part"           # a lender's fees; its interest is several times larger
+    top = max((prev[c] for c in TOTALS if c in prev), default=0)
+    for c in sorted(have, key=cur.get, reverse=True):
+        if cur[c] * PART >= cur[best] and c in prev and prev[c] * PART >= top:
+            return c, cur[c], prev[c]
+    return "part"
+
+
+def use_full_revenue(facts_fn, chosen, cur, prev):
+    """Replaces a partial figure by the whole one, in place. Returns the companies left without a value
+    because only a part of their revenue can be compared."""
+    y, q = int(chosen[2:6]), int(chosen[7])
+    now, then = {}, {}
+    for c in dict.fromkeys(TOTALS + BANK_PARTS + [GROSS_INTEREST]):
+        for side, year in ((now, y), (then, y - 1)):
+            for cik, v in with_fiscal_q4(facts_fn, c, year, q).items():
+                side.setdefault(cik, {})[c] = v
+    parts = set()
+    for cik, tags in now.items():
+        got = full_total(tags, then.get(cik, {}))
+        if got == "part":
+            parts.add(cik)
+            cur.pop(cik, None)
+            prev.pop(cik, None)
+        elif got and (cik not in cur or cur[cik][0] != got[1] or prev[cik] != got[2]):
+            filed = all(cik in frame(c, f"CY{n}Q{q}") for c in got[0].split("+") for n in (y, y - 1))
+            cur[cik], prev[cik] = (got[1], got[0] + ("" if filed else DERIVED)), got[2]
+    return parts
+
+
+def statement_quarter(day):
+    """Calendar quarter by the middle of the fiscal quarter, the rule SEC frames use."""
+    mid = _day(day) - dt.timedelta(days=45)
+    return f"CY{mid.year}Q{(mid.month - 1) // 3 + 1}"
+
+
+def statement_revenue(rows, chosen):
+    """{cik: (this year, last year)} for one calendar quarter. rows: us_periods.csv, which keeps nine quarters,
+    so a company that has already filed its next quarter still has this one."""
+    mine = {}
+    for r in rows:
+        try:
+            if r["period_type"] == "Q" and r["currency"] == "USD" and r["revenue"] and r["revenue_concept"]:
+                mine.setdefault(int(r["company_id"]), []).append(
+                    (_day(r["period_end"]), int(float(r["revenue"])), r["revenue_concept"]))
+        except (KeyError, ValueError, TypeError):
+            continue
+    out = {}
+    for cik, items in mine.items():
+        now = next((x for x in items if statement_quarter(x[0].isoformat()) == chosen), None)
+        then = now and next((x for x in items if 350 <= (now[0] - x[0]).days <= 380 and x[2] == now[2]), None)
+        if then and now[1] > 0 and then[1] > 0:
+            out[cik] = (now[1], then[1])
+    return out
+
+
+def use_statements(rows, chosen, cur, prev):
+    """SEC's frames leave out whole companies (several registrants in one filing: Duke, Prologis, Citigroup)
+    or one of their tags. The full statements read those filings; they fill a missing company and replace
+    a figure that is only a part. Returns the companies changed."""
+    found = statement_revenue(rows, chosen)
+    if len(found) < MIN_STATEMENTS:
+        raise STOP(f"full statements hold only {len(found)} companies for {chosen}; nothing written")
+    changed = set()
+    for cik, (now, then) in found.items():
+        if cik not in cur or cur[cik][0] * PART < now or prev[cik] * PART < then:
+            cur[cik], prev[cik] = (now, "revenue" + FROM_STATEMENTS), then
+            changed.add(cik)
+    return changed
+
+
+def statements_usable(status_rows, today):
+    """None when the full statements may be used, else the reason. A failed run keeps the previous files,
+    so the date of the last success decides."""
+    us = next((r for r in status_rows if r.get("market") == "US"), None)
+    try:
+        seen = dt.datetime.strptime(us["last_ok_utc"], "%Y-%m-%d %H:%M UTC")
+    except (KeyError, ValueError, TypeError):
+        return "no readable date of a successful run"
+    return f"last updated {us['last_ok_utc']}" if (today - seen).days > MAX_STATEMENT_AGE else None
+
+
+def complete_revenue(chosen, cur, prev, today):
+    """The two steps together. Returns the companies that stay without a value because only a part is known."""
+    parts = use_full_revenue(frame_facts, chosen, cur, prev)
+    rows, problem = statements(today)
+    if problem:         # without them partial figures would pass as whole ones
+        raise STOP(f"full statements not usable: {problem}; nothing written")
+    changed = use_statements(rows, chosen, cur, prev)
+    print(f"{chosen}: {len(parts)} companies with only partial tags, {len(changed)} taken from the full statements")
+    return parts - set(cur)
+
+
+STOP = SystemExit
+FULL = "data/fin/us_periods.csv"
+FULL_STATUS = "data/fin/status.csv"
+
+
+def statements(today):
+    """(rows of the full statements in this repository, reason they cannot be used or None)"""
+    try:
+        with open(FULL_STATUS, encoding="utf-8", newline="") as f:
+            problem = statements_usable(list(csv.DictReader(f)), today)
+        with open(FULL, encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+    except FileNotFoundError:
+        return [], "file missing"
+    return rows, problem or (None if rows else "file empty")
 
 
 def candidate_quarters(today):
@@ -263,6 +410,7 @@ def main():
     add_fiscal_q4(frame_facts, chosen, cur, prev)
     derived = sum(con.endswith(DERIVED) for _, con in cur.values())
     print(f"{chosen}: {derived} companies added from fiscal Q4 = FY minus Q1-Q3")
+    complete_revenue(chosen, cur, prev, today)
 
     tick = tickers()
     stamp = today.strftime("%Y-%m-%d %H:%M UTC")
@@ -273,7 +421,7 @@ def main():
             continue
         v, con = cur[cik]
         pv = prev[cik]
-        yoy = round((v / pv - 1) * 100, 2) if pv else ""
+        yoy = round((v / pv - 1) * 100, 2) if pv > 0 else ""
         rows.append([t, cik, e["title"], chosen, v, pv, yoy, con,
                      ni_cur.get(cik, ""), ni_prev.get(cik, ""), stamp])
     rows.sort()

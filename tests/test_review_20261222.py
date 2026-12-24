@@ -142,6 +142,8 @@ def test_fourth_quarter_is_used_only_when_enough_annual_reports_are_in(tmp_path,
         @classmethod
         def utcnow(cls):
             return dt.datetime(2027, 3, 8)
+    monkeypatch.setattr(sec, "statements", lambda today: ([], None))
+    monkeypatch.setattr(sec, "MIN_STATEMENTS", 0)
     monkeypatch.setattr(sec.dt, "datetime", Clock)
     sec.main()
     with (tmp_path / "data/sec_revenue.csv").open() as fh:

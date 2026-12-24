@@ -1,4 +1,5 @@
 import datetime as dt
+import math
 import pathlib
 import sys
 
@@ -351,3 +352,127 @@ def test_another_tag_does_not_undo_the_restatement_guard():
 
 def test_calculated_liabilities_are_named_in_the_latest_row():
     assert newest(BASE)["derived"] == "total_liabilities"
+
+
+SH, EPS = "WeightedAverageNumberOfDilutedSharesOutstanding", "EarningsPerShareDiluted"
+
+
+def per_share(period, shares, eps, day, accn=None):
+    s, e = period
+    accn = accn or day
+    return [f("Revenues", s, e, 9e9, accn, filed=day), f("NetIncomeLoss", s, e, shares * eps, accn, filed=day),
+            f(SH, s, e, shares, accn, filed=day, unit="shares"), f(EPS, s, e, eps, accn, filed=day, unit="USD/shares")]
+
+
+def adjusted(facts):
+    return {(r["period_type"], r["period_end"]): (r.get("split_factor"), r.get("eps_diluted_adj"), r.get("diluted_shares_adj"))
+            for r in us.rows_from(facts)[1]}
+
+
+def klac():
+    """KLA split 10 for 1 in June 2026. Its March 2026 quarter was filed before, and is not refiled until 2027."""
+    return (per_share(pq(2025, 3), 132_380_800, 8.47, "2025-10-30") + per_share(pq(2024, 3), 134_858_000, 7.01, "2025-10-30")
+            + per_share(pq(2026, 1), 131_750_000, 9.12, "2026-04-30") + per_share(pq(2025, 1), 133_303_000, 8.16, "2026-04-30")
+            + per_share(pq(2026, 3), 1_311_064_000, 1.18, "2026-10-30") + per_share(pq(2025, 3), 1_323_808_000, 0.85, "2026-10-30"))
+
+
+def test_per_share_history_is_put_on_todays_share_basis():
+    got = adjusted(klac())
+    assert got["Q", "2026-09-30"] == (1.0, 1.18, 1_311_064_000)
+    assert got["Q", "2025-09-30"] == (1.0, 0.85, 1_323_808_000)         # refiled: already on today's basis
+    factor, eps, shares = got["Q", "2026-03-31"]                        # filed between the two dates
+    assert (factor, round(eps, 4), shares) == (10, 0.912, 1_317_500_000)
+    assert round(got["Q", "2024-09-30"][1], 4) == 0.701
+
+
+def test_two_splits_multiply_and_a_reverse_split_works():
+    facts = (per_share(pq(2023, 1), 10_000_000, 40.0, "2023-05-01") + per_share(pq(2024, 1), 40_000_000, 10.0, "2024-05-01")
+             + per_share(pq(2023, 1), 40_000_000, 10.0, "2024-05-01") + per_share(pq(2024, 1), 400_000_000, 1.0, "2025-05-01")
+             + per_share(pq(2025, 1), 400_000_000, 1.0, "2025-05-01") + per_share(pq(2022, 1), 10_000_000, 40.0, "2023-05-01"))
+    assert adjusted(facts)["Q", "2022-03-31"] == (40, 1.0, 400_000_000)
+    facts = (per_share(pq(2025, 1), 500_000_000, 0.02, "2025-05-01") + per_share(pq(2024, 1), 500_000_000, 0.02, "2025-05-01")
+             + per_share(pq(2025, 1), 25_000_000, 0.4, "2026-05-01") + per_share(pq(2026, 1), 25_000_000, 0.4, "2026-05-01"))
+    factor, eps, shares = adjusted(facts)["Q", "2024-03-31"]
+    assert (round(factor, 6), round(eps, 4), round(shares)) == (0.05, 0.4, 25_000_000)
+
+
+def test_a_share_issue_is_not_a_split_and_an_unexplained_jump_stays_blank():
+    # Doubled by a merger: the year-ago quarter is filed again with the same count, so there was no split.
+    merger = (per_share(pq(2025, 3), 200_000_000, 2.0, "2025-10-30") + per_share(pq(2025, 3), 200_000_000, 2.0, "2026-10-30")
+              + per_share(pq(2026, 3), 400_000_000, 2.1, "2026-10-30"))
+    assert adjusted(merger)["Q", "2025-09-30"] == (1.0, 2.0, 200_000_000)
+    # The same jump with nothing refiled to explain it: no adjusted figure, never a guess.
+    alone = per_share(pq(2024, 3), 200_000_000, 2.0, "2024-10-30") + per_share(pq(2026, 3), 400_000_000, 2.1, "2026-10-30")
+    assert adjusted(alone)["Q", "2024-09-30"] == (None, None, None)
+    # Ten times more shares with unchanged earnings per share is a typing error, not a split.
+    typo = (per_share(pq(2025, 3), 20_000_000, 2.0, "2025-10-30") + per_share(pq(2024, 3), 20_000_000, 2.0, "2025-10-30")
+            + per_share(pq(2025, 3), 200_000_000, 2.0, "2026-10-30") + per_share(pq(2026, 3), 200_000_000, 2.0, "2026-10-30"))
+    assert adjusted(typo)["Q", "2024-09-30"] == (None, None, None)
+
+
+def test_a_basis_that_cannot_be_placed_is_blank():
+    def year(y, shares, eps, day, back=None):
+        out = per_share(pq(y, 1), shares, eps, day)
+        return out + (per_share(pq(y - 1, 1), *back, day) if back else [])
+    # A 10% stock dividend: the refiled quarter shows the count moved, but no split explains it.
+    facts = year(2025, 100_000_000, 5.0, "2025-05-01") + year(2026, 110_000_000, 4.6, "2026-05-01", (110_000_000, 4.55))
+    facts += per_share(pq(2024, 4), 100_000_000, 5.0, "2025-05-01")
+    got = adjusted(facts)
+    assert got["Q", "2025-03-31"][1] == 4.55 and got["Q", "2024-12-31"] == (None, None, None)
+    # An amended annual report on the old basis, filed after the newest quarter, does not turn history round.
+    late = [f(SH, *pq(2025, 1), 132_000_000, "KA", "10-K/A", "2026-12-01", "shares"),
+            f(EPS, *pq(2025, 1), 8.0, "KA", "10-K/A", "2026-12-01", "USD/shares")]
+    assert adjusted(klac() + late)["Q", "2026-09-30"][:2] == (1.0, 1.18)
+
+
+@pytest.mark.parametrize("first,second", [((5, "2026-05-14"), (2, "2026-08-29")), ((1 / 8, "2026-07-14"), (1 / 15, "2026-09-28")),
+                                          ((1.25, "2026-05-10"), (1.25, "2026-09-10")), ((4, "2025-09-01"), (10, "2026-03-01"))])
+def test_two_splits_within_a_year_are_right_or_blank(first, second):
+    truth, facts = {}, []
+    basis = lambda day: math.prod(r for r, d in (first, second) if d <= day)  # noqa: E731
+    for y in (2022, 2023, 2024, 2025, 2026):
+        for q in (1, 2, 3):
+            day = f"{y}-{('05', '08', '11')[q - 1]}-05"
+            for back in (0, 1):
+                n = 120_000_000 * basis(day) * (1 + 0.001 * q)
+                facts += per_share(pq(y - back, q), round(n), 600_000_000 / n, day)
+    for (kind, end), (factor, eps, shares) in adjusted(facts).items():
+        if shares is not None:
+            assert abs(shares / (120_000_000 * basis("2026-11-05")) - 1) < 0.02, (end, factor)
+            truth[end] = factor
+    assert "2026-09-30" in truth and "2025-09-30" in truth
+
+
+def debt(facts, sic="2834"):
+    _, latest, _ = us.build({7: [("ABC", "Abc Inc", "NYSE")]}, {7: (list(facts), sic, [Q1])}, TODAY)
+    return tuple(latest[0][k] for k in ("debt_status", "debt_at_least", "debt_note"))
+
+
+def test_blank_debt_is_the_word_unknown_never_an_empty_cell():
+    end = "2026-03-31"
+    assert debt(BASE)[:2] == ("UNKNOWN", "UNKNOWN")
+    paying = BASE + ytd_story("Revenues", "Revenues") + ytd_story("InterestExpense", "InterestExpense")
+    assert newest(paying)["debt_note"].startswith("pays interest")
+    assert debt(BASE + [f("LongTermDebtNoncurrent", None, end, 500)]) == (
+        "PARTIAL", 500, "no figure for debt due within a year")
+    assert debt(BASE + [f("DebtCurrent", None, end, 0)])[:2] == ("UNKNOWN", "UNKNOWN")      # half a zero is not zero
+    both = BASE + [f("LongTermDebtNoncurrent", None, end, 500), f("DebtCurrent", None, end, 0)]
+    assert debt(both) == ("FILED", 500, "")
+    # Oracle's balance sheet line uses another tag: a floor, and the regular columns stay blank.
+    assert debt(BASE + [f("LongTermNotesAndLoans", None, end, 800), f("SeniorNotes", None, end, 700)]) == (
+        "PARTIAL", 800, "from LongTermNotesAndLoans")
+    assert debt(BASE, sic="6021")[0] == "FINANCIAL"
+
+
+def test_company_without_statements_has_unknown_debt():
+    _, latest, _ = us.build({8: [("NEW", "New Holdings", "NYSE")]}, {8: ([], "", [])}, TODAY)
+    assert latest[0]["debt_at_least"] == "UNKNOWN"
+
+
+def test_quarters_filed_in_thousands_are_left_out():
+    facts = []
+    for n, v in ((1, 1_069_852), (2, 1_163_757), (3, 1_304_778), (4, 1_426_570_000)):   # Plexus, fiscal 2026
+        facts.append(f("Revenues", *pq(2025, n), v, "Q", filed="2026-02-01"))
+    facts.append(f("Revenues", "2025-01-01", "2025-12-31", 4_964_957_000, "K", "10-K", "2026-02-01"))
+    rows = [r for r in us.rows_from(facts)[1] if r["period_type"] == "Q"]
+    assert [r["revenue"] for r in rows if "revenue" in r] == [1_426_570_000]

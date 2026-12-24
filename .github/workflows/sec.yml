@@ -5,7 +5,7 @@ on:
     - cron: "17 21 * * 0"   # Monday 05:17 Taipei
   push:
     branches: [main]
-    paths: [scripts/sec_revenue.py, scripts/us_universe.py, scripts/fin_common.py, scripts/fin_us.py, scripts/fin_tw.py, .github/workflows/sec.yml]
+    paths: [scripts/sec_revenue.py, scripts/us_universe.py, scripts/fin_common.py, scripts/fin_split.py, scripts/fin_us.py, scripts/fin_tw.py, .github/workflows/sec.yml]
   workflow_dispatch:
 
 permissions:

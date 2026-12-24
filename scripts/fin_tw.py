@@ -245,7 +245,8 @@ def build(store, universe, today):
         row = fc.latest_row(rows, due.isoformat(), 
                             exempt=() if c and c["cat"] in ("ci", "mim") else FINANCIAL_EXEMPT, today=today)
         if row is None:
-            row = {"status": "NO_DATA", "filed_period_end": due.isoformat(), "missing": "no report in the archives"}
+            row = {"status": "NO_DATA", "filed_period_end": due.isoformat(), "missing": "no report in the archives",
+                   "debt_status": "UNKNOWN", "debt_at_least": "UNKNOWN", "debt_note": "no statements"}
         latest.append({**head, **row})
     return periods, latest
 

@@ -209,6 +209,7 @@ def sec_job(tmp_path, monkeypatch, listed, with_income=True):
     monkeypatch.setattr(sec, "with_fiscal_q4",
                         lambda *a, **k: {c: 1 for c in range(n)} if with_income else {})
     monkeypatch.setattr(sec, "add_fiscal_q4", lambda *a: 0)
+    monkeypatch.setattr(sec, "complete_revenue", lambda *a: set())      # needs SEC frames; tested in test_full_revenue.py
     monkeypatch.setattr(sec, "tickers", lambda: [dict(cik_str=c, ticker=f"T{c}", title="t") for c in range(listed)])
     return sec
 

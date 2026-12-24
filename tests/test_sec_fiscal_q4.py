@@ -81,6 +81,9 @@ def fake_sec(facts, filler=FILLER):
 
 def run_main(tmp_path, monkeypatch, get):
     monkeypatch.setattr(sec, "get", get)
+    if sec.statements.__name__ == "statements":       # a test may bring its own
+        monkeypatch.setattr(sec, "statements", lambda today: ([], None))
+    monkeypatch.setattr(sec, "MIN_STATEMENTS", 0)
     monkeypatch.setattr(sec, "MIN_COMPANIES", 1)   # 20 filler companies stand in for the usual ~3,500
     monkeypatch.chdir(tmp_path)
 
