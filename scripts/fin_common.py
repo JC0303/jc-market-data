@@ -312,6 +312,10 @@ def period_rows(flows, instants, flow_map, share_map, instant_map, n_quarters=9,
                 c, got = pick(series, groups, end, prefer if f == "revenue" else None)
                 if got is None or (f == "revenue" and got[1] == 0 and flow_map.get("revenue_parts")):
                     continue        # a lender filing zero for the total means the total is elsewhere
+                if f == "revenue" and flow_map.get("revenue_parts"):
+                    both = [pick(series, [g], end)[1] for g in flow_map["revenue_parts"]]
+                    if all(both) and sum(x[1] for x in both) > 1.05 * got[1]:
+                        continue    # Zions tags only its customer fees as Revenues: the two parts are the whole
                 r[f] = got[1]
                 starts.append(got[0])
                 if got[2]:

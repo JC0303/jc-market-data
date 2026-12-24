@@ -476,3 +476,15 @@ def test_quarters_filed_in_thousands_are_left_out():
     facts.append(f("Revenues", "2025-01-01", "2025-12-31", 4_964_957_000, "K", "10-K", "2026-02-01"))
     rows = [r for r in us.rows_from(facts)[1] if r["period_type"] == "Q"]
     assert [r["revenue"] for r in rows if "revenue" in r] == [1_426_570_000]
+
+
+def test_bank_fees_under_the_total_tag_are_not_its_revenue():
+    """Zions files 192 million of customer fees as Revenues; interest plus other income is 881 million."""
+    facts = []
+    for y, fees, interest, other in ((2026, 192, 690, 191), (2025, 163, 672, 189)):
+        for c, v in (("Revenues", fees), ("InterestIncomeExpenseNet", interest), ("NoninterestIncome", other), ("NetIncomeLoss", 200)):
+            facts.append(f(c, *pq(y, 3), v, "Q3", filed="2026-11-05"))
+    row = newest(facts, "6021")
+    assert (row["revenue"], row["revenue_prior_year"], row["revenue_yoy_pct"]) == (881, 861, 2.32)
+    whole = [d if d[0] != "Revenues" else d[:4] + (1000 + d[4],) + d[5:] for d in facts]
+    assert newest(whole, "6021")["revenue"] == 1192         # a real total stays
