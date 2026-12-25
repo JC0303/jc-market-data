@@ -225,7 +225,7 @@ def test_the_revenue_file_does_not_shrink_to_a_handful(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------ found by the independent review
-@pytest.mark.parametrize("script", ["fetch_market", "r6_backfill", "gap_log", "fetch_tw", "sec_revenue",
+@pytest.mark.parametrize("script", ["fetch_market", "r6_backfill", "recheck", "gap_log", "fetch_tw", "sec_revenue",
                                     "us_universe", "check_public", "fin_tw", "fin_us"])
 def test_every_script_starts_the_way_the_workflows_start_it(script):
     # Tests import `scripts.x`; the workflows run `python scripts/x.py`, where that import fails.

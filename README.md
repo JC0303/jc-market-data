@@ -31,6 +31,8 @@ GitHub Actions 每週一至五台北 18:40 排程更新 `data/market/`。每列�
 
 每次每日抓取寫出狀態後，涓流回補會從各來源最早的缺日開始，處理上市法人、上市融資融券與台指期。三者各自受 `market_sources.TRICKLE_LIMIT` 限制，預設 20，設為 0 則不發送回補請求。首個 307 或 429 會停止該來源，並把診斷附在 `results/r6_307_diagnosis.md`。請以 status.csv 的 result 判讀每日資料；backfill_result、backfill_attempted、backfill_added、backfill_error 分別記錄本輪回補狀態、已查日期數、新增日期數及原因。2026-11-26 起：repo secret `FRED_API_KEY` 存在時，五個 FRED 序列改走官方 API（api.stlouisfed.org），金鑰只在執行時讀取，公開資料的 source_url 與錯誤訊息都只記公開的 fredgraph.csv 網址；沒有金鑰時沿用 fredgraph.csv。FRED 的連線與讀取逾時最多重試兩次，各等候 10 秒與 20 秒，單次讀取上限 90 秒。
 
+2026-12-25 起：涓流回補之後由 `scripts/recheck.py` 重新判定，工作成敗改在這一步決定。第一次請求沒成功、但同一輪補抓真的拿到預期交易日那一列（官方當日網址、這一輪抓取、數值驗證通過）時，`status.csv` 改記 OK，`error` 留下第一次沒成功的原因，`freshness.csv` 的 note 也會註明。當天仍缺、上市信用交易還有待補日、或有其他來源沒過，照舊 FAIL／STALE 並以非零結束。上櫃與指數不在涓流回補範圍，不適用。
+
 2026-12-22 起：每次涓流回補後，`scripts/gap_log.py` 會更新 `results/market_gap_weekly.csv`，每週每個來源一列（該週最後一次的缺日數、和上一次有紀錄的週相差多少、回補結果）。整週沒有紀錄、或指數日曆當天沒更新，都寫「量不到」，不填數字。出現新缺日（該週內持續顯示）、讀不到缺日數、或回補連續 3 次以上沒成功時，`freshness.csv` 的 note 會多一段「歷史缺日 FAIL」，verdict 不變。11/23 到 12/21 各週是從當時已提交的 `status.csv` 逐版重播得到的實測值。
 
 ## 美股名單（data/us）

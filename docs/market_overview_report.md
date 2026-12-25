@@ -35,7 +35,7 @@
 - `test_bad_daily_table_preserves_previous_file_and_fails` 三例將真實樣本改為空表、改欄名或錯日，逐一驗證退出碼、錯誤原因、FAIL、新鮮度以及舊檔位元組。`test_stale_fred_is_independent_of_taiwan_sessions` 驗證美國來源可單獨過期。`test_consensus_holiday_requires_fresh_responses_from_every_tw_source` 驗證疑似休市與來源錯誤的優先順序。
 - `test_fred_missing_observation_is_not_carried_forward`、`test_unbalanced_futures_groups_are_rejected`、`test_backfill_merges_observed_dates_and_preserves_old_file_on_source_failure` 涵蓋缺值、缺法人與部分回補失敗。真實樣本置於 `tests/fixtures/market/`；FRED 與期貨保留原始列節錄，上櫃信用明細節錄一列並保留完整官方合計。
 - 公開檔案檢查涵蓋白名單、欄位、數值、日期、UTC 時區及官方來源網址。`test_personal_column_in_an_approved_market_file_is_blocked` 驗證即使檔名獲准，額外欄位仍會被阻擋。完整 `python -m pytest -q` 實測 **24 passed**。另執行 `python scripts/check_public.py` 成功退出。
-- `market.yml` 排程為 UTC 10:40（台北 18:40），即使資料失敗仍提交本輪狀態，抓取步驟保留非零退出，提交前重跑公開資料檢查。本次實測在工作分支本機執行；平日排程須在預設分支採用 workflow 後才會生效。
+- `market.yml` 排程為 UTC 10:40（台北 18:40），即使資料失敗仍提交本輪狀態，補抓後的重新判定步驟（recheck.py，2026-12-25 起；之前是抓取步驟）以非零退出，提交前重跑公開資料檢查。本次實測在工作分支本機執行；平日排程須在預設分支採用 workflow 後才會生效。
 
 ## 11/25 退回項目實測與逐日缺口
 

@@ -34,6 +34,7 @@ GitHub 免費排程常延遲數小時；資料新不新鮮看 `freshness.csv`／
 
 刻意設計、不是錯誤的行為（不要「修」掉）：FRED 序列在容忍的發布時差內寫 NORMAL_LAG；同一個 STALE 只讓工作失敗一次；
 落後在 5 個交易日內（DEXTAUS 10 個）只寫 STALE 不失敗（門檻 `scripts/market_sources.py` 的 `FRED_FAIL_AFTER`）。台股來源沒有這個寬限。
+第一次抓取沒成功、同一輪補抓到當天資料時，`scripts/recheck.py` 會改記 OK 並註明；當天仍缺就照舊失敗（2026-12-25）。
 涓流回補每來源每次最多 `TRICKLE_LIMIT`（預設 20），首個 307／429 就停並寫進 `results/r6_307_diagnosis.md`（允許的輸出）。細節見 `README.md`。
 
 ## 4. 改程式的規則

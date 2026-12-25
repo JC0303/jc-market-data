@@ -381,7 +381,19 @@ def save_series(out, name, rows, new):
 
 
 def daily(out, now, getter=download, history_problems=None, scheduled=None):
-    """scheduled：這一輪是不是 GitHub 排程啟動的（預設讀 GITHUB_EVENT_NAME）。
+    """回傳結束碼：0 正常，1 有來源沒過。"""
+    return 1 if collect(out, now, getter, history_problems, scheduled) else 0
+
+
+def overall(status):
+    results = {r["result"] for r in status.values()}
+    return next(v for v in ("FAIL", "STALE", "HOLIDAY_SUSPECT", "OK") if v in results or v == "OK")
+
+
+def collect(out, now, getter=download, history_problems=None, scheduled=None):
+    """抓一輪並寫出狀態檔，回傳會讓工作失敗的來源。
+
+    scheduled：這一輪是不是 GitHub 排程啟動的（預設讀 GITHUB_EVENT_NAME）。
     只有排程啟動的執行才會略過「已通報過的同一落後」；手動重跑不略過，
     這樣有人手動檢查「修好了沒」時，不會因為綠燈而誤以為資料已經新了。
     另一條規則和怎麼啟動無關：FRED 系列落後在 FRED_FAIL_AFTER 個交易日以內只記錄、不失敗
@@ -490,8 +502,7 @@ def daily(out, now, getter=download, history_problems=None, scheduled=None):
     if holiday:
         for r in tw:
             r["result"] = "HOLIDAY_SUSPECT"
-    results = {r["result"] for r in status.values()}
-    verdict = next(v for v in ("FAIL", "STALE", "HOLIDAY_SUSPECT", "OK") if v in results or v == "OK")
+    verdict = overall(status)
     calendars = {n: read_series(out, n).keys() for n in INDEX}
     for name, r in status.items():
         dates = read_series(out, name).keys()
@@ -524,7 +535,7 @@ def daily(out, now, getter=download, history_problems=None, scheduled=None):
     write_csv(out / "freshness.csv", ("checked_utc", "verdict", "note"),
               [dict(checked_utc=utc_stamp(), verdict=verdict, note=issues)])
     print(verdict, issues)
-    return 0 if verdict in ("OK", "HOLIDAY_SUSPECT") or not blocking else 1
+    return blocking
 
 
 def already_reported(previous, status):
@@ -597,6 +608,8 @@ def backfill(out, start, end, getter=download, delay=1):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backfill-from", type=dt.date.fromisoformat, help="以 YYYY-MM-DD 指定歷史回補起點")
+    parser.add_argument("--verdict-after-backfill", action="store_true",
+                        help="狀態檔有寫出來就以 0 結束，由補抓之後的 recheck.py 決定成敗")
     args = parser.parse_args()
     now = dt.datetime.now(dt.timezone.utc)
     problems = {}
@@ -606,11 +619,12 @@ def main():
             parser.error("歷史起點晚於預期交易日")
         problems = backfill(OUT, args.backfill_from, end)
         now = dt.datetime.now(dt.timezone.utc)
-    result = daily(OUT, now, history_problems=problems)
+    blocking = collect(OUT, now, history_problems=problems)
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print("status_written=true", file=output)
-    return result
+            print("blocking=" + (" ".join(blocking) or "none"), file=output)
+    return 1 if blocking and not args.verdict_after_backfill else 0
 
 
 if __name__ == "__main__":
