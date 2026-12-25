@@ -1,2 +1,2 @@
 checked_utc,checked_taipei,verdict,note,expected_trading_day,expected_revenue_month
-2026-12-24 17:06 UTC,2026-12-25 01:06,OK,all sources fresh,2026-12-24,2026-11
+2026-12-25 17:07 UTC,2026-12-26 01:07,HOLIDAY_SUSPECT,"all daily sources dated 2026-12-24, expected 2026-12-25 — market probably closed",2026-12-25,2026-11
