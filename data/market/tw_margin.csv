@@ -765,3 +765,4 @@ date,financing_units,short_units,financing_thousand_twd,source_url,fetched_utc
 2026-12-23,8563149,225216,420230102,https://wwwc.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date=20261223&selectType=MS&response=json,2026-12-23T17:32:21+00:00
 2026-12-24,8542124,240891,420395390,https://wwwc.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date=20261224&selectType=MS&response=json,2026-12-25T05:37:17+00:00
 2026-12-28,8543195,218324,417733738,https://wwwc.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date=20261228&selectType=MS&response=json,2026-12-28T21:07:07+00:00
+2026-12-29,8497933,217803,418522545,https://wwwc.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date=20261229&selectType=MS&response=json,2026-12-29T18:17:19+00:00
