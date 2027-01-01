@@ -1,2 +1,2 @@
 checked_utc,verdict,note
-2026-12-31T18:07:05+00:00,OK,DGS10=NORMAL_LAG / DFF=NORMAL_LAG
+2027-01-01T18:29:48+00:00,FAIL,tw_index=STALE / otc_index=STALE / tw_institution=STALE / otc_institution=STALE / tw_margin=STALE / otc_margin=STALE / tx_oi=FAIL / SP500=NORMAL_LAG / VIXCLS=NORMAL_LAG / DGS10=NORMAL_LAG
