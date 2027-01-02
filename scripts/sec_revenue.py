@@ -1,6 +1,8 @@
 """Fetch latest-quarter revenue and net income for all SEC filers (XBRL frames API).
 
-Output: data/sec_revenue.csv  (one row per ticker)
+Output: data/sec_revenue.csv         (one row per ticker)
+        data/sec_revenue_status.csv  (one row: did this run work, when did one last work, how many
+                                      companies, and which index members have no revenue figure)
 Optional env SEC_UA = "Name email" (SEC fair-access policy); a no-reply default is used otherwise.
 """
 import csv, datetime as dt, gzip, http.client, json, os, re, sys, time, urllib.request, urllib.error
@@ -31,10 +33,18 @@ WAIT_OTHER = (5, 15, 45)        # seconds after 5xx or a network error
 OUT = "data/sec_revenue.csv"
 # A quarter is accepted only with at least this many companies (about 3,500 normally).
 MIN_COMPANIES = 1000
-# Quarterly data: a CY Q3 file stays the latest quarter until Q4/10-K data arrives
-# (Feb-Mar). While SEC blocks the shared GitHub servers, keep the last good file
-# and only fail the run once that file is older than this.
-MAX_AGE_DAYS = 100
+# While SEC blocks the shared GitHub servers the last good file is kept. One refused weekly run is
+# bridged; the second fails. It was 100 days until 2027-01-02, and nothing but the run log said so.
+MAX_AGE_DAYS = 10
+STATUS = "data/sec_revenue_status.csv"
+STATUS_COLUMNS = ["result", "checked_utc", "last_ok_utc", "quarter", "companies", "most_companies",
+                  "index_members", "index_without_revenue", "names_without_revenue", "only_part_known", "note"]
+INDEX_LISTS = ("sp500", "sp400", "sp600", "ndx")
+# For one quarter the number of companies only grows while reports come in. The old rule compared with last
+# week's file and allowed half to go, so a fifth could vanish every week without a word. Compared with the
+# most ever seen for the quarter: 5% fewer is refused, over 1% fewer is written in the note.
+# A change of method that drops companies on purpose must clear most_companies in the same commit.
+FLOOR, REMARK = 0.95, 0.99
 
 
 class Refused(Exception):
@@ -410,7 +420,7 @@ def main():
     add_fiscal_q4(frame_facts, chosen, cur, prev)
     derived = sum(con.endswith(DERIVED) for _, con in cur.values())
     print(f"{chosen}: {derived} companies added from fiscal Q4 = FY minus Q1-Q3")
-    complete_revenue(chosen, cur, prev, today)
+    parts = complete_revenue(chosen, cur, prev, today)
 
     tick = tickers()
     stamp = today.strftime("%Y-%m-%d %H:%M UTC")
@@ -430,6 +440,8 @@ def main():
     before = _previous()
     if len(rows) < len(before) / 2:
         raise SystemExit(f"only {len(rows)} companies, the file on disk has {len(before)}: kept the old file")
+    companies = len({r[1] for r in rows})
+    most, note = fewer_companies(chosen, companies, before, read_status())
     blank = sum(r[8] == "" for r in rows)
     if blank > len(rows) / 2 and sum(r["net_income"] == "" for r in before) < len(before) / 2:
         raise SystemExit(f"net income missing for {blank} of {len(rows)} companies: kept the old file")
@@ -440,6 +452,75 @@ def main():
                     "revenue_yoy_pct", "revenue_concept", "net_income", "net_income_prior_year", "updated"])
         w.writerows(rows)
     print(f"wrote {len(rows)} rows for {chosen}")
+    members = index_members()
+    without, partial = members_without_revenue(members, {r[0] for r in rows}, tick, parts)
+    if not members:
+        note = "; ".join(filter(None, [note, "the index lists could not be read, so gaps were not counted"]))
+    write_status(result="OK", checked_utc=stamp, last_ok_utc=stamp, quarter=chosen, companies=companies,
+                 most_companies=most, index_members=len(members), index_without_revenue=len(without) if members else "",
+                 names_without_revenue=" ".join(without), only_part_known=" ".join(partial), note=note)
+    print(f"::notice::{len(without)} of {len(members)} index members have no revenue figure: {' '.join(without)}")
+
+
+def fewer_companies(quarter, companies, before, status):
+    """(most companies seen for this quarter, remark). Raises when too many are gone or the quarter is older."""
+    old = max((r["quarter"] for r in before), default="")
+    if quarter < old:
+        raise SystemExit(f"result is for {quarter}, the file on disk already has {old}: kept the old file")
+    had = len({r["cik"] for r in before})
+    if quarter > old:
+        return companies, f"new quarter, {old} had {had} companies" if old else ""
+    seen = str(status.get("most_companies") or "")       # a damaged status file must not stop every later run
+    most = max(had, int(seen) if status.get("quarter") == quarter and seen.isdigit() else 0)
+    if companies < FLOOR * most:
+        raise SystemExit(f"only {companies} companies for {quarter}, there were {most}: kept the old file")
+    return max(most, companies), f"{most - companies} companies fewer than the most seen" if companies < REMARK * most else ""
+
+
+def index_members():
+    """Tickers of the S&P 1500 and the Nasdaq-100, written the way SEC does; empty when a list is unreadable."""
+    names = set()
+    try:
+        for name in INDEX_LISTS:
+            with open(f"data/us/{name}.csv", encoding="utf-8", newline="") as f:
+                names |= {r["Symbol"].replace(".", "-") for r in csv.DictReader(f)}
+    except (OSError, KeyError, AttributeError, csv.Error):
+        return set()
+    return names
+
+
+def members_without_revenue(members, present, tick, parts):
+    """(all index members missing from the file, those of them whose tags cover only a part of revenue).
+    About 30 were left out every week, HAS, APA and SYY among them, and nothing said so (review 2027-01-02)."""
+    cik = {e["ticker"].upper(): e["cik_str"] for e in tick}
+    without = sorted(members - present)
+    return without, [t for t in without if cik.get(t) in parts]
+
+
+def read_status():
+    try:
+        with open(STATUS, encoding="utf-8", newline="") as f:
+            return next(csv.DictReader(f), {})
+    except (OSError, csv.Error):
+        return {}
+
+
+def write_status(**row):
+    os.makedirs("data", exist_ok=True)
+    with open(STATUS, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, STATUS_COLUMNS, lineterminator="\n")
+        w.writeheader()
+        w.writerow(row)
+
+
+def record_failure(result, reason):
+    """The data file was kept: everything but the verdict still describes the last run that worked."""
+    row = {c: read_status().get(c, "") for c in STATUS_COLUMNS}
+    row.update(result=result, checked_utc=dt.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC"),
+               note=" ".join(str(reason).split())[:300])
+    if not row["last_ok_utc"]:
+        row["last_ok_utc"] = next((r["updated"] for r in _previous()), "")
+    write_status(**row)
 
 
 def tickers():
@@ -477,7 +558,10 @@ def age_days(now):
 def run():
     try:
         main()
-    except Refused as e:
+    except (SystemExit, Exception) as e:
+        record_failure("REFUSED" if isinstance(e, Refused) else "FAIL", e)
+        if not isinstance(e, Refused):
+            raise
         age = age_days(dt.datetime.utcnow())
         msg = f"SEC refused the shared GitHub server ({e}); kept data/sec_revenue.csv"
         if age is None or age > MAX_AGE_DAYS:

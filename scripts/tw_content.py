@@ -29,6 +29,17 @@ CODE = re.compile(r"[0-9]{4}[0-9A-Z]{0,3}")
 # The last lines of the OTC files. Without them the download stopped early.
 FOOTER = {"tpex_close": "上櫃家數", "tpex_pe": "共"}
 
+MONTHLY = ("mops_rev_L", "mops_rev_O")
+# A new month appears around the 10th with a few companies still to file: 1,075 of 1,091 on 2026-12-11.
+# Until 2027-01-02 a file could lose 6% of the companies and still count as complete.
+NEW_MONTH_FLOOR = 0.97
+
+
+def _months(name, parsed):
+    header, _, rows = parsed[:3]
+    at = header.index(SHAPE[name][0]) if SHAPE[name][0] in header else len(header)
+    return {r[at] for r in rows if len(r) > at}
+
 
 def _text(name, body):
     if name.startswith("tpex"):
@@ -93,8 +104,10 @@ def content_problem(name, body, data_date=None, today=None, previous=None):
     if counted < floor:
         return f"only {counted} rows, at least {floor} expected"
     before = _table(name, previous) if previous else None
-    if isinstance(before, tuple) and counted < before[4] * 0.99:
-        return f"only {counted} rows, the file it would replace has {before[4]}"
+    if isinstance(before, tuple):
+        new_month = name in MONTHLY and _months(name, parsed) != _months(name, before)
+        if counted < before[4] * (NEW_MONTH_FLOOR if new_month else 0.99):
+            return f"only {counted} rows, the file it would replace has {before[4]}"
     if date_col and len({r[header.index(date_col)] for r in body_rows}) != 1:
         return "rows from different dates in one file"
     price = PRICE if name == "stock_day_all" else OTC_PRICE if name == "tpex_close" else None
@@ -110,3 +123,14 @@ def content_problem(name, body, data_date=None, today=None, previous=None):
         if sum(v is not None for v in stocks) < len(stocks) * 0.8:   # over 95% on every stored day
             return "too many closing prices are blank"
     return None
+
+
+def not_filed_yet(name, body, previous):
+    """"12 of 1,091 companies ..." when a monthly file has fewer companies than the one it replaces, else None."""
+    if name not in MONTHLY or not previous:
+        return None
+    now, before = _table(name, body), _table(name, previous)
+    if isinstance(now, str) or isinstance(before, str):
+        return None
+    gone = set(before[3]) - set(now[3])
+    return f"{name}: {len(gone)} of {len(before[3])} companies in the previous file are missing" if gone else None

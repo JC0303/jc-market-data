@@ -59,7 +59,7 @@ HARMLESS = re.compile(r"(?i)fixture|example|placeholder|dummy|sample|changeme|yo
 SECRET_ENV = ("FRED_API_KEY", "TIINGO_TOKEN", "SEC_UA")
 ENV_FILE = re.compile(r"(^|/)\.env(\.[^/]*)?$")
 ENV_OK = re.compile(r"(^|/)\.env\.(example|sample|template)$")
-MAX_BYTES = 50 * 1024 * 1024
+MAX_BYTES = 100 * 1024 * 1024        # GitHub refuses anything larger
 
 
 def _known_values():
@@ -97,10 +97,13 @@ def check_path(rel):
 
 
 def _files(root):
+    """Tracked files and new ones that `git add` would pick up. Only tracked files were listed
+    until 2027-01-02, so a new file holding a key was called clean just before it was pushed."""
     root = pathlib.Path(root)
     try:
-        out = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True, check=True)
-        names = [n for n in out.stdout.decode("utf-8", "replace").split("\0") if n]
+        out = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                             capture_output=True, check=True)
+        names = sorted({os.fsdecode(n) for n in out.stdout.split(b"\0") if n})
         return [(n, root / n) for n in names]
     except (OSError, subprocess.CalledProcessError):
         return [(p.relative_to(root).as_posix(), p) for p in root.rglob("*")
@@ -119,10 +122,17 @@ def scan_repo(root):
         for msg in check_path(rel):
             found.append(f"{rel}: {msg}")
         try:
-            if not path.is_file() or path.stat().st_size > MAX_BYTES:
+            if path.is_dir():                 # git lists a repository inside this one as a folder
+                found.append(f"{rel}: NOT SCANNED, a repository of its own; scan it separately")
+                continue
+            if not path.is_file():
+                continue                      # deleted here
+            if path.stat().st_size > MAX_BYTES:
+                found.append(f"{rel}: NOT SCANNED, over {MAX_BYTES // 1024 ** 2} MB")
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        except OSError as exc:
+            found.append(f"{rel}: NOT SCANNED ({type(exc).__name__})")
             continue
         for no, kind in find_secrets(text, known):
             found.append(f"{rel}:{no}: possible {kind}")

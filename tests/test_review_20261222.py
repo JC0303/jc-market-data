@@ -46,6 +46,12 @@ def new_year_getter(empty_otc_table):
     return read
 
 
+def unannounced(monkeypatch):
+    """1/1 is a published closure and is no longer expected; take it off the table to act as a sudden one."""
+    from scripts import tw_calendar
+    monkeypatch.setattr(tw_calendar, "DAYS", tw_calendar.DAYS - {dt.date(2027, 1, 1)})
+
+
 def seed(tmp_path):
     day = dt.date(2026, 12, 30)
     for name in market.INDEX:
@@ -58,7 +64,8 @@ def status_of(tmp_path):
         return {r["source"]: r for r in csv.DictReader(fh)}
 
 
-def test_holiday_on_the_first_weekday_of_a_month_is_a_holiday_not_a_failure(tmp_path):
+def test_holiday_on_the_first_weekday_of_a_month_is_a_holiday_not_a_failure(tmp_path, monkeypatch):
+    unannounced(monkeypatch)
     seed(tmp_path)
     market.daily(tmp_path, dt.datetime(2027, 1, 1, 19, tzinfo=market.TPE), new_year_getter(True))
     status = status_of(tmp_path)
@@ -67,7 +74,8 @@ def test_holiday_on_the_first_weekday_of_a_month_is_a_holiday_not_a_failure(tmp_
     assert status["tw_margin"]["pending_dates"] == ""
 
 
-def test_an_unreadable_month_is_still_a_failure(tmp_path):
+def test_an_unreadable_month_is_still_a_failure(tmp_path, monkeypatch):
+    unannounced(monkeypatch)
     seed(tmp_path)
     market.daily(tmp_path, dt.datetime(2027, 1, 1, 19, tzinfo=market.TPE), new_year_getter(False))
     assert status_of(tmp_path)["otc_index"]["result"] == "FAIL"

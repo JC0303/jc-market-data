@@ -18,7 +18,7 @@ ALLOWED_DATA = {
     'data/tw/bwibbu_all.csv', 'data/tw/stock_day_all.csv', 'data/tw/tpex_close.csv',
     'data/tw/tpex_pe.csv', 'data/tw/mops_rev_L.csv', 'data/tw/mops_rev_O.csv',
     'data/tw/status.csv', 'data/tw/freshness.csv', 'data/tw/freshness.json',
-    'data/sec_revenue.csv',
+    'data/sec_revenue.csv', 'data/sec_revenue_status.csv',
     'data/us/sp500.csv', 'data/us/sp400.csv', 'data/us/sp600.csv', 'data/us/ndx.csv',
     'data/us/status.csv',
     'data/fin/us_periods.csv', 'data/fin/us_latest.csv', 'data/fin/tw_periods.csv',
@@ -41,6 +41,8 @@ WORD_LISTS = {'scripts/check_public.py', 'tests/test_public_only.py'}
 HEADERS = {
     'data/sec_revenue.csv': 'ticker,cik,name,quarter,revenue,revenue_prior_year,revenue_yoy_pct,'
                             'revenue_concept,net_income,net_income_prior_year,updated',
+    'data/sec_revenue_status.csv': 'result,checked_utc,last_ok_utc,quarter,companies,most_companies,index_members,'
+                                   'index_without_revenue,names_without_revenue,only_part_known,note',
     'data/us/ndx.csv': 'Symbol,Security,Sector,Sub-Industry,Classification',
     **{f'data/us/{n}.csv': 'Symbol,Security,GICS Sector,GICS Sub-Industry,Headquarters Location'
        for n in ('sp400', 'sp500', 'sp600')},

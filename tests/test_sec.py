@@ -92,7 +92,7 @@ HEADER = "ticker,cik,name,quarter,revenue,revenue_prior_year,revenue_yoy_pct,rev
 
 def _old_file(tmp_path, monkeypatch, updated):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "data").mkdir()
+    (tmp_path / "data").mkdir(exist_ok=True)
     body = HEADER + f"AAPL,320193,Apple Inc.,CY2026Q3,1,1,0,Revenues,1,1,{updated}\n"
     (tmp_path / "data/sec_revenue.csv").write_text(body)
     return body

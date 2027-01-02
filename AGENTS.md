@@ -19,12 +19,12 @@
 
 | workflow | 觸發 | 產出 |
 |---|---|---|
-| `tw.yml` | 週一至五 18:05；每月 12 日 18:35；改到抓價程式時 | `data/tw/`（TWSE／TPEx 日行情與本益比、MOPS 月營收）、`freshness.csv`、`status.csv` |
-| `market.yml` | 週一至五 18:40 | `data/market/`（指數、法人、信用交易、台指期未平倉、FRED 序列）、`status.csv`、`freshness.csv`；`results/market_gap_weekly.csv`（每週缺日數，2026-12-22 起自動寫） |
-| `sec.yml` | 週一 05:17；改到相關程式時 | `data/sec_revenue.csv`、`data/us/`（S&P 500／400／600、Nasdaq-100 名單）、`data/fin/`（台股、美股每家公司的財報，讀法見 README「全部公司的財報」；先看 `data/fin/status.csv`） |
+| `tw.yml` | 排程寫週一至五 18:05、每月 12 日 18:35，實際約隔天 01:05–04:40；改到抓價程式時 | `data/tw/`（TWSE／TPEx 日行情與本益比、MOPS 月營收）、`freshness.csv`、`status.csv` |
+| `market.yml` | 排程寫週一至五 18:40，實際約隔天 01:20–05:10 | `data/market/`（指數、法人、信用交易、台指期未平倉、FRED 序列）、`status.csv`、`freshness.csv`；`results/market_gap_weekly.csv`（每週缺日數，2026-12-22 起自動寫） |
+| `sec.yml` | 排程寫週一 05:17，實際約 08:20–10:45（12/14 拖到 17:30）；改到相關程式時 | `data/sec_revenue.csv`、`data/sec_revenue_status.csv`（最近一次有沒有更新成功、指數成分股缺哪幾家）、`data/us/`（S&P 500／400／600、Nasdaq-100 名單）、`data/fin/`（台股、美股每家公司的財報，讀法見 README「全部公司的財報」；先看 `data/fin/status.csv`） |
 | `guard.yml` | 每次 push／PR | `scripts/check_public.py` ＋ 全部測試 |
 
-GitHub 免費排程常延遲數小時；資料新不新鮮看 `freshness.csv`／`status.csv`，不要看排程時間。
+GitHub 免費排程會晚 3–10 小時（上表為 2026-12-17 到 2027-01-02 的紀錄）；資料新不新鮮看 `freshness.csv`／`status.csv`，不要看排程時間。
 **不要新增排程，也不要改任何 workflow 的排程時間**（要改就寫成建議）。
 
 ## 3. 判斷標準

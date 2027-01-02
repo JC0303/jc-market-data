@@ -262,7 +262,7 @@ def test_api_error_is_reported_not_parsed(tmp_path):
 def test_weekly_job_refreshes_the_lists_and_commits_them_even_if_one_step_failed():
     import pathlib
     text = (pathlib.Path(__file__).resolve().parents[1] / ".github/workflows/sec.yml").read_text(encoding="utf-8")
-    assert "python scripts/us_universe.py" in text and "git add data/sec_revenue.csv data/us" in text
+    assert "python scripts/us_universe.py" in text and "git add data/sec_revenue.csv data/sec_revenue_status.csv data/us" in text
     # the SEC fetch and the commit must still run when the list refresh failed, and the other way round
     assert text.count('if: "!cancelled()"') >= 2
     assert "scripts/us_universe.py" in text.split("paths:")[1].split("\n")[0]

@@ -13,9 +13,10 @@ failed or when the data is older than the expected trading day, so a stale feed 
 produce a green run. A failed source still keeps its previous file, but that file is marked
 stale_kept=yes and never counted as fresh.
 
-Holiday discrimination: when every daily source agrees on the same older date, the market was
-probably closed (holiday), which is recorded as holiday_suspect and does not fail the run.
-When the dates disagree, that is a real pipeline problem and the run fails.
+Holiday discrimination: the exchange's published closures (tw_calendar.py) are never expected.
+When every daily source agrees on the same older date and only one session is missing, the market
+may have been shut without notice (typhoon): holiday_suspect, which does not fail the run.
+Two or more missing sessions, or dates that disagree, are a real problem and the run fails.
 """
 import csv
 import datetime as dt
@@ -29,9 +30,12 @@ import time
 import requests
 
 if not __package__:      # run as a script, or imported by one
-    from tw_content import content_problem
+    import run_marker
+    import tw_calendar
+    from tw_content import content_problem, not_filed_yet
 else:
-    from scripts.tw_content import content_problem
+    from scripts import run_marker, tw_calendar
+    from scripts.tw_content import content_problem, not_filed_yet
 
 TPE = dt.timezone(dt.timedelta(hours=8))
 OUT = pathlib.Path("data/tw")
@@ -41,7 +45,7 @@ HDR = {"User-Agent": "Mozilla/5.0 (jc-market-data research; github.com/JC0303/jc
 
 def previous_file(name):
     path = OUT / f"{name}.csv"
-    return path.read_bytes() if name in DAILY and path.exists() else None
+    return path.read_bytes() if path.exists() else None
 
 
 def tpex_close_urls():
@@ -68,9 +72,6 @@ MIN_BYTES = 20_000  # every real file is far larger; small replies are error pag
 # Daily sources must carry the latest trading day. The two MOPS files are monthly revenue.
 DAILY = ("bwibbu_all", "stock_day_all", "tpex_pe", "tpex_close")
 MONTHLY = ("mops_rev_L", "mops_rev_O")
-# The longest closure is Lunar New Year, 12 days between sessions in 2026. Anything longer
-# is a feed that stopped, not a holiday (stress test 2026-12-22).
-MAX_HOLIDAY_GAP_DAYS = 14
 
 
 def fetch(urls):
@@ -168,17 +169,17 @@ def parse_data_date(name, body):
 
 
 def expected_trading_day(now_tpe):
-    """Most recent weekday whose close should already be published.
+    """Most recent session whose close should already be published.
 
     The job is scheduled for 18:05 Taipei, after the 13:30 close and the exchanges'
     end-of-day files. Before 17:00 the same day's files may not exist yet, so the
-    expectation steps back one weekday. Taiwan holidays are not in a calendar here;
-    they are handled by the holiday_suspect rule in main().
+    expectation steps back one day. Published closures are skipped; unannounced ones are
+    handled by the holiday_suspect rule in main().
     """
     d = now_tpe.date()
     if d.weekday() < 5 and now_tpe.hour < 17:
         d -= dt.timedelta(days=1)
-    while d.weekday() >= 5:
+    while not tw_calendar.is_session(d):
         d -= dt.timedelta(days=1)
     return d
 
@@ -199,9 +200,10 @@ def main():
     stamp = now_utc.strftime("%Y-%m-%d %H:%M UTC")
     exp_day = expected_trading_day(now_tpe)
     exp_month = expected_revenue_month(now_tpe.date())
+    run_marker.mark("tw", OUT, now_utc)     # replaced at the end; a crash leaves "INCOMPLETE", not yesterday's "OK"
 
     rows, failed, stale, unknown = [], [], [], []
-    daily_dates = {}
+    daily_dates, remarks = {}, []
 
     for name, urls in SOURCES.items():
         body, used, err = fetch(urls)
@@ -221,6 +223,7 @@ def main():
             print(f"{name},FAIL,{err}", flush=True)
             continue
 
+        remarks += filter(None, [not_filed_yet(name, body, previous_file(name))])
         # A reply whose date cannot be read may be an error page: it must not replace
         # a good file (review 2026-12-22). The verdict is DATE_UNKNOWN either way.
         keep_old = d is None and (OUT / f"{name}.csv").exists()
@@ -244,11 +247,11 @@ def main():
         print(f"{name},ok,{len(body)} bytes,data_date={d},expected={expected},fresh={fresh}", flush=True)
 
     # Holiday discrimination: all four daily sources present and agreeing on one older date
-    # means the market was shut, not that the pipeline broke.
+    # with one session missing means the market was probably shut, not that the pipeline broke.
     holiday_suspect = (
         len(daily_dates) == len(DAILY)
         and len(set(daily_dates.values())) == 1
-        and 0 < (exp_day - next(iter(daily_dates.values()))).days <= MAX_HOLIDAY_GAP_DAYS
+        and tw_calendar.maybe_closed(next(iter(daily_dates.values())), exp_day)
     )
     stale_daily = [s for s in stale if s in DAILY]
     if holiday_suspect:
@@ -282,6 +285,7 @@ def main():
     else:
         verdict = "OK"
         note = "all sources fresh"
+    note = "; ".join([note, *remarks, *filter(None, [tw_calendar.table_note(now_tpe.date())])])
 
     freshness = {
         "checked_utc": stamp,

@@ -19,9 +19,12 @@ from functools import lru_cache
 
 if __package__:
     from .market_sources import COLUMNS, DAILY, FRED, FRED_FAIL_AFTER, FRED_GRACE, INDEX, endpoint
+    from . import run_marker, tw_calendar
     from .fetch_tw import TPE, expected_trading_day
 else:
     from market_sources import COLUMNS, DAILY, FRED, FRED_FAIL_AFTER, FRED_GRACE, INDEX, endpoint
+    import run_marker
+    import tw_calendar
     from fetch_tw import TPE, expected_trading_day
 
 OUT = Path(__file__).resolve().parents[1] / "data/market"
@@ -401,6 +404,7 @@ def collect(out, now, getter=download, history_problems=None, scheduled=None):
     if scheduled is None:
         scheduled = os.environ.get("GITHUB_EVENT_NAME") == "schedule"
     out.mkdir(parents=True, exist_ok=True)
+    run_marker.mark("market", out)      # 中途當掉時留下 INCOMPLETE，不會還寫著前一天的 OK（2027-01-02）
     pending = set()
     previous = {}
     unreadable_previous = False
@@ -499,7 +503,8 @@ def collect(out, now, getter=download, history_problems=None, scheduled=None):
             r["data_date"] = max(old, default="")
     tw = [status[n] for n in COLUMNS if n not in FRED]
     holiday = all(r["result"] == "STALE" for r in tw) and len({r["observed_date"] for r in tw}) == 1
-    if holiday:
+    # 只少一個交易日才可能是臨時休市；少兩個以上是來源停了（2027-01-02 審查：整週沒更新也顯示可能休市）。
+    if holiday and tw_calendar.maybe_closed(tw[0]["observed_date"], tw[0]["expected_date"]):
         for r in tw:
             r["result"] = "HOLIDAY_SUSPECT"
     verdict = overall(status)

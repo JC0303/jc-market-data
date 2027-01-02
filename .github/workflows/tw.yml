@@ -25,6 +25,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # Until the run writes its own verdict, freshness says "not finished" (review 2027-01-02).
+      - run: python3 scripts/run_marker.py tw
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -38,7 +40,18 @@ jobs:
         if: always()
         shell: bash
         run: |
-          python scripts/check_public.py || exit 1
+          if ! python scripts/check_public.py; then
+            # Nothing unchecked may be published, but the "stopped half way" mark must be (review 2027-01-02).
+            python3 scripts/run_marker.py tw
+            git config user.name "jc-market-data-bot"
+            git config user.email "actions@users.noreply.github.com"
+            git reset -q
+            git add data/tw/freshness.csv data/tw/freshness.json
+            git commit -q -m "TW run blocked by the public check $(date -u +%F)" || true
+            git stash -q -u || true
+            bash scripts/push_with_retry.sh "$GITHUB_REF_NAME"
+            exit 1
+          fi
           git config user.name "jc-market-data-bot"
           git config user.email "actions@users.noreply.github.com"
           git add data/tw

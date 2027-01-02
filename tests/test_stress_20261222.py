@@ -109,9 +109,13 @@ def test_an_error_page_that_carries_a_date_is_refused(run):
 
 def on_latest(name):
     """The stored file, dated LATEST: one source may have been a day behind when it was stored."""
-    roc = f"{LATEST.year - 1911}"
+    return dated(name, LATEST)
+
+
+def dated(name, day):
+    roc = f"{day.year - 1911}"
     old = fetch_tw.parse_data_date(name, STORED[name])[1]
-    new = f"{roc}/{LATEST:%m/%d}" if "/" in old else f"{roc}{LATEST:%m%d}"
+    new = f"{roc}/{day:%m/%d}" if "/" in old else f"{roc}{day:%m%d}"
     return STORED[name].decode("utf-8").replace(old, new).encode("utf-8")
 
 
@@ -124,7 +128,11 @@ def test_a_month_without_new_prices_is_not_called_a_holiday(run):
 
 
 def test_a_long_new_year_closure_is_still_a_holiday(run):
-    assert not set(run(SAME_DAY, now=LATEST + dt.timedelta(days=11))[1]["stale"]) & set(fetch_tw.DAILY)
+    # 2027-02-01 is the last session before the new year, 02-11 the first after it.
+    before = {n: dated(n, dt.date(2027, 2, 1)) for n in fetch_tw.DAILY}
+    for day in (dt.date(2027, 2, 5), dt.date(2027, 2, 10)):
+        report = run(before, now=day)[1]
+        assert report["expected_trading_day"] == "2027-02-01" and not set(report["stale"]) & set(fetch_tw.DAILY)
 
 
 # ------------------------------------------------------------ nothing private may be published

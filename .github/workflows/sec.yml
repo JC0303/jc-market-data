@@ -44,7 +44,7 @@ jobs:
           python scripts/check_public.py || exit 1
           git config user.name "jc-market-data-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add data/sec_revenue.csv data/us
+          git add data/sec_revenue.csv data/sec_revenue_status.csv data/us
           git diff --cached --quiet || git commit -m "SEC revenue and US lists update $(date -u +%F)"
           bash scripts/push_with_retry.sh "$GITHUB_REF_NAME"
 
