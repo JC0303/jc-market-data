@@ -56,6 +56,28 @@ def test_market_statistics_a_week_old_are_stale_too(tmp_path, monkeypatch):
     assert "HOLIDAY" not in note and "tw_index=STALE" in note
 
 
+@pytest.mark.parametrize("held, later, result", [
+    (True, 1, "OK"),             # Saturday after the last session, whose figures we already hold
+    (False, 1, "FAIL"),          # the same refusal, but that session is missing from our file
+])
+def test_the_futures_exchange_refuses_on_closed_days_only(tmp_path, held, later, result):
+    import requests
+    from tests.test_market import getter
+    friday = dt.datetime(2026, 11, 20, 20, tzinfo=market.TPE)
+    replies = getter()
+
+    def refuse(url, *a, **k):
+        if "taifex" in url:
+            raise requests.HTTPError(f"HTTP 403 at {url}")
+        return replies(url, *a, **k)
+    day = friday.date() if held else dt.date(2026, 11, 19)
+    (tmp_path / "tx_oi.csv").write_text(",".join(["date", *market.COLUMNS["tx_oi"], "source_url", "fetched_utc"]) + "\n"
+                                        + day.isoformat() + ",1" * len(market.COLUMNS["tx_oi"]) + ",u,t\n", encoding="utf-8")
+    market.daily(tmp_path, friday + dt.timedelta(days=later), refuse)
+    with (tmp_path / "status.csv").open(encoding="utf-8") as fh:
+        assert {r["source"]: r["result"] for r in csv.DictReader(fh)}["tx_oi"] == result
+
+
 def test_the_closures_match_the_library_and_the_real_sessions():
     library = {d for d in holidays.financial_holidays("XTAI", years=(2026, 2027)) if d.weekday() < 5}
     assert tw_calendar.DAYS == library | tw_calendar.TYPHOONS

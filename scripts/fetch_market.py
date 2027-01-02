@@ -492,6 +492,11 @@ def collect(out, now, getter=download, history_problems=None, scheduled=None):
                     and str(exc).rstrip("!！") == "交易所狀態 很抱歉，沒有符合條件的資料"):
                 pending.add(expected)
                 r.update(result="WAITING", error="證交所尚未發布當日餘額")
+            if (name == "tx_oi" and "HTTP 403" in str(exc) and max(old, default=None) == expected
+                    and not tw_calendar.is_session(now.astimezone(TPE).date())):
+                # 期交所休市日一律拒絕查詢（12/25、1/1、1/2）；最後一個交易日的資料早就收到了，沒有缺。
+                r.update(result="OK", observed_date=expected, fresh="yes", stale_kept="no",
+                         error="今天休市，期交所拒絕查詢；最後一個交易日的資料已經有了")
         if name == "tw_margin":
             if r["result"] == "OK":
                 pending.discard(expected)
